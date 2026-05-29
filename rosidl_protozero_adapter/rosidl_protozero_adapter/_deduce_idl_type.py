@@ -123,7 +123,7 @@ def deduce_idl_type(
                         f"Field {field.name} of type {field.type} cannot be converted to IDL type {opts.type}")
                 t = ROSIDL_FIELD_TYPE[opts.type]
     elif isinstance(field, EnumDescriptorProto):
-        t = PROTOBUF_FIELD_TYPES_TO_IDL[FieldDescriptorProto.TYPE_INT32]
+        t = PROTOBUF_FIELD_TYPES_TO_IDL[FieldDescriptorProto.TYPE_UINT32]
 
         if field.HasField('options') and field.options.HasExtension(rosidl_enum):
             opts = field.options.Extensions[rosidl_enum]
@@ -137,7 +137,7 @@ def deduce_idl_type(
             if opts.HasField('sequence_capacity') or opts.HasField('sequence_size'):
                 raise RuntimeError(f"Oneof {field.name} cannot have sequence capacity or size")
     elif isinstance(field, OneofDescriptorProto):
-        t = PROTOBUF_FIELD_TYPES_TO_IDL[FieldDescriptorProto.TYPE_INT32]
+        t = PROTOBUF_FIELD_TYPES_TO_IDL[FieldDescriptorProto.TYPE_UINT32]
 
         if field.HasField('options') and field.options.HasExtension(rosidl_oneof):
             opts = field.options.Extensions[rosidl_oneof]

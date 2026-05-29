@@ -102,7 +102,7 @@ def deduce_cpp_type(
             if opts.HasField('sequence_capacity') or opts.HasField('sequence_size'):
                 raise RuntimeError(f"Oneof {field.name} cannot have sequence capacity or size")
     elif isinstance(field, OneofDescriptorProto):
-        field_data = PROTOBUF_FIELD_TYPES_TO_PBF[FieldDescriptorProto.TYPE_INT32]
+        field_data = PROTOBUF_FIELD_TYPES_TO_PBF[FieldDescriptorProto.TYPE_UINT32]
         field_cpp_package = ''
         field_cpp_type = field_data[1]
 

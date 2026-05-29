@@ -51,11 +51,12 @@ namespace @(package_name)::@(namespace) {
 @[  for oneof_idx, oneof_field in enumerate(message.oneof_decl)]@
             @(has_field_flag(oneof_field) ? f"if (src.{naming_convention.field_flag(pkg_and_msg_name, oneof_field.name)}) "){
 @{      oneof_field_name = naming_convention.field(pkg_and_msg_name, oneof_field.name) }@
+@{      _, oneof_cpp_type, _, _, _, _, _ = deduce_cpp_type(oneof_field, proto_types) }@
                 switch (src.@(naming_convention.field(pkg_and_msg_name, oneof_field_name))) {
 @[      for field in filter(lambda f, idx=oneof_idx: f.HasField('oneof_index') and f.oneof_index == idx, message.field)]@
 @{          field_name = naming_convention.field(pkg_and_msg_name, field.name) }@
 @{          field_cpp_package, field_cpp_type, _, field_pbf_type, _, field_pbf_adder, _ = deduce_cpp_type(field, proto_types) }@
-                    case @(struct_name)::@(field_name): {
+                    case static_cast<@(oneof_cpp_type)>(@(struct_name)::@(field_name)): {
 @[          if field.type == FieldDescriptorProto.Type.TYPE_MESSAGE]@
 @{              field_pkg_and_msg_name = naming_convention.struct(tuple(field.type_name.split('.')[1:])) }@
                         ok &= @(field_cpp_package)::@(namespace)::@(encode_decl_name)(src.@(field_name), protozero::basic_pbf_builder<BufferT, @(field_pkg_and_msg_name)>{dst, @(struct_name)::@(field_name)});
