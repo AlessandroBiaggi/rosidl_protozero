@@ -261,6 +261,9 @@ macro(rosidl_protozero_generate_interfaces target)
                 TARGET "${target}"
                 OUTPUT "${_output_interface_pb_file}"
         )
+
+        list(APPEND _interface_pb_tuples "${_output_dir}:rosidl_protozero_adapter__${target}.pb")
+        list(APPEND _interface_pb_files "${_output_interface_pb_file}")
     endif ()
 
     set(_target_dependencies
@@ -356,10 +359,6 @@ macro(rosidl_protozero_generate_interfaces target)
     set(rosidl_generate_interfaces_ABS_IDL_FILES)
 
     set(rosidl_protozero_generate_interfaces_INTERFACE_TUPLES ${_interface_pb_tuples})
-    if (_interface_proto_tuples)
-        file(RELATIVE_PATH _relpath "${CMAKE_CURRENT_BINARY_DIR}" "${_output_interface_pb_file}")
-        list(APPEND rosidl_protozero_generate_interfaces_INTERFACE_TUPLES "${CMAKE_CURRENT_BINARY_DIR}:${_relpath}")
-    endif ()
     set(rosidl_protozero_generate_interfaces_MESSAGE_TUPLES ${_message_tuples})
     set(rosidl_protozero_generate_interfaces_DEPENDENCY_TUPLES ${_dep_interface_pb_tuples})
 
