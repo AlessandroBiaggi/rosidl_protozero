@@ -33,11 +33,10 @@ def translate(
         output_file: pathlib.Path,
         template_dir: pathlib.Path = None,
         include_dir_tuples: Iterable[Tuple[pathlib.Path, pathlib.Path]],
-        include_tuples: Iterable[Tuple[str, pathlib.Path]] = None,
+        include_tuples: Iterable[Tuple[str, pathlib.Path]] = (),
         message_tuples: Iterable[str] = None,
 ) -> Iterable[Tuple[pathlib.Path, str, pathlib.Path, pathlib.Path]]:
     assert all(d.is_absolute() and not f.is_absolute() for d, f in input_tuples)
-    assert all(f.is_absolute() for _, f in include_tuples)
 
     pb_files = []
     proto_files = []
@@ -126,17 +125,6 @@ def translate(
                 nested_msg_stack.extend([(*parent_names, dep_msg.name, m) for m in dep_msg.nested_type])
                 nested_msg_stack.extend([(*parent_names, dep_msg.name, m) for m in dep_msg.enum_type])
 
-    """
-    message_names = None
-    if message_tuples is not None:
-        message_names = filter_tuples(
-            str(package_dir),
-            str(input_file),
-            allowed=[m.name for m in db.messages],
-            tuples=message_tuples
-        )
-    """
-
     if template_dir is None:
         share_dir = get_package_share_directory('rosidl_protozero_adapter')
         share_dir = pathlib.Path(share_dir)
@@ -144,14 +132,6 @@ def translate(
         assert template_dir.exists(), f"Template directory '{template_dir}' does not exist"
     elif not template_dir.exists():
         raise RuntimeError(f"Template directory '{template_dir}' does not exist")
-
-    """
-    messages = filter_messages(
-        messages=db.messages,
-        message_names=message_names,
-        strict=strict,
-    )
-    """
 
     naming_convention = IdlNamingConvention()
 
@@ -168,7 +148,7 @@ def translate(
 
         dep_fdescs = descriptor_pb2.FileDescriptorSet.FromString(data).file
         for dep_fdesc in dep_fdescs:
-            dep_proto_pkg_name = tuple(dep_fdesc.package.split('.')) if dep_fdescs.package else ()
+            dep_proto_pkg_name = tuple(dep_fdesc.package.split('.')) if dep_fdesc.package else ()
 
             for dep_msg in itertools.chain(dep_fdesc.message_type, dep_fdesc.enum_type):
                 dep_msg_name_parts = *dep_proto_pkg_name, dep_msg.name

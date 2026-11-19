@@ -1,0 +1,6 @@
+syntax = "proto2";
+
+message Legacy {
+  required int32 required_value = 1;
+  optional int32 optional_value = 2;
+}

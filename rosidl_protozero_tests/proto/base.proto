@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+// No proto package on purpose: the generator flattens the proto package into
+// the C++ type name, so a package here would make every fixture type read
+// RosidlProtozeroTestsScalars. Cross-package imports are covered by their own
+// fixtures in phase 4.
+//
+// Strings, bytes, repeated fields and oneofs are added in phase 2 together
+// with the code generation fixes they need.
+
+enum Sample {
+  SAMPLE_UNKNOWN = 0;
+  SAMPLE_FIRST = 1;
+  SAMPLE_SECOND = 2;
+}
+
+message Nested {
+  int32 value = 1;
+}
+
+message Scalars {
+  double double_value = 1;
+  float float_value = 2;
+  int32 int_value = 3;
+  int64 long_value = 4;
+  uint32 uint_value = 5;
+  uint64 ulong_value = 6;
+  sint32 zigzag_value = 7;
+  sint64 zigzag_long_value = 8;
+  fixed32 fixed_value = 9;
+  fixed64 fixed_long_value = 10;
+  sfixed32 signed_fixed_value = 11;
+  sfixed64 signed_fixed_long_value = 12;
+  bool boolean_value = 13;
+  Sample sample_value = 14;
+  Nested nested_value = 15;
+}

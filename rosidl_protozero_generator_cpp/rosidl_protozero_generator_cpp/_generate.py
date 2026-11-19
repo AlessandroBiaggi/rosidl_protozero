@@ -76,30 +76,12 @@ def generate(
                 nested_msg_stack.extend([(*parent_names, dep_msg.name, m) for m in dep_msg.enum_type])
 
     if template_dir is None:
-        share_dir = get_package_share_directory('rosidl_candb_generator_cpp')
+        share_dir = get_package_share_directory('rosidl_protozero_generator_cpp')
         share_dir = pathlib.Path(share_dir)
         template_dir = share_dir / 'resource'
         assert template_dir.is_dir(), f"Template directory '{template_dir}' does not exist"
     elif not template_dir.is_dir():
         raise RuntimeError(f"Template directory '{template_dir}' does not exist")
-
-    """
-    message_names = None
-    if message_tuples is not None:
-        message_names = filter_tuples(
-            str(encodeage_dir),
-            str(input_file),
-            allowed=[m.name for m in db.messages],
-            tuples=message_tuples,
-        )
-
-    messages = filter_messages(
-        messages=db.messages,
-        node_names=node_names,
-        message_names=message_names,
-        strict=strict,
-    )
-    """
 
     naming_convention = CppNamingConvention(
         package_name=package_name,
@@ -124,7 +106,7 @@ def generate(
 
             dep_fdescs = descriptor_pb2.FileDescriptorSet.FromString(data).file
             for dep_fdesc in dep_fdescs:
-                dep_proto_pkg_name = tuple(dep_fdesc.package.split('.')) if dep_fdescs.package else ()
+                dep_proto_pkg_name = tuple(dep_fdesc.package.split('.')) if dep_fdesc.package else ()
 
                 for dep_msg in itertools.chain(dep_fdesc.message_type, dep_fdesc.enum_type):
                     dep_msg_name_parts = *dep_proto_pkg_name, dep_msg.name
