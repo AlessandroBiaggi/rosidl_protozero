@@ -11,8 +11,8 @@
   <license>Apache License 2.0</license>
   <author email="biaggi.alessandro.official@gmail.com">Alessandro Biaggi</author>
 
-  <url type="repository">https://github.com/AlessandroBiaggi/rosidl_candb</url>
-  <url type="bugtracker">https://github.com/AlessandroBiaggi/rosidl_candb/issues</url>
+  <url type="repository">https://github.com/AlessandroBiaggi/rosidl_protozero</url>
+  <url type="bugtracker">https://github.com/AlessandroBiaggi/rosidl_protozero/issues</url>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

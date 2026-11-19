@@ -317,18 +317,10 @@ macro(rosidl_protozero_generate_interfaces target)
             list(APPEND _idl_file_lines "${_idl_relpath}")
         endforeach ()
 
-        foreach (_non_idl_file ${_non_idl_files})
-            get_filename_component(_interface_ns "${_non_idl_file}" DIRECTORY)
-            get_filename_component(_interface_ns "${_interface_ns}" NAME)
-            get_filename_component(_interface_name "${_non_idl_file}" NAME)
+        list(SORT _idl_file_lines)
+        string(REPLACE ";" "\n" _idl_file_lines "${_idl_file_lines}")
 
-            list(APPEND _idl_files_lines "${_interface_ns}/${_interface_name}")
-        endforeach ()
-
-        list(SORT _idl_files_lines)
-        string(REPLACE ";" "\n" _idl_files_lines "${_idl_files_lines}")
-
-        ament_index_register_resource("rosidl_protozero_interfaces" CONTENT "${_idl_files_lines}")
+        ament_index_register_resource("rosidl_protozero_interfaces" CONTENT "${_idl_file_lines}")
     endif ()
 
     set(_recursive_dependencies "")
@@ -391,13 +383,15 @@ macro(rosidl_protozero_generate_interfaces target)
     endif ()
 
     if (NOT _ARG_SKIP_INSTALL)
-        install(
-                FILES
-                "${_output_interface_pb_file}"
-                "${_output_dir}/${target}.pkts"
-                "${_output_dir}/${target}.spks"
-                DESTINATION "share/${PROJECT_NAME}"
-        )
+        if (_interface_proto_tuples)
+            install(
+                    FILES
+                    "${_output_interface_pb_file}"
+                    "${_output_dir}/${target}.pkts"
+                    "${_output_dir}/${target}.spks"
+                    DESTINATION "share/${PROJECT_NAME}"
+            )
+        endif ()
 
         foreach (_idl_tuple ${_idl_tuples})
             string(REGEX REPLACE ":([^:]*)$" "/\\1" _idl_file "${_idl_tuple}")
