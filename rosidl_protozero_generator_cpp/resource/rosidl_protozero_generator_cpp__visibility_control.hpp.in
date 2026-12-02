@@ -1,4 +1,4 @@
-// generated from rosidl_protozero_generator_cpp/resource/rosidl_protozero_generator_cpp__visibility_control.h.in
+// generated from rosidl_protozero_generator_cpp/resource/rosidl_protozero_generator_cpp__visibility_control.hpp.in
 // generated code does not contain a copyright notice
 
 #ifndef @PROJECT_NAME_UPPER@__MSG__rosidl_protozero_generator_cpp__VISIBILITY_CONTROL_H_

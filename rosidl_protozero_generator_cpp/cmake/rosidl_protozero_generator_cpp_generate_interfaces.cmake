@@ -1,3 +1,17 @@
+# Copyright 2026 Alessandro Biaggi
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 set(_output_path "${CMAKE_CURRENT_BINARY_DIR}/rosidl_protozero_generator_cpp/${PROJECT_NAME}")
 
 set(_generated_headers "")
@@ -22,7 +36,7 @@ foreach (_tuple ${rosidl_protozero_generate_interfaces_DEPENDENCY_TUPLES})
 endforeach ()
 list(REMOVE_DUPLICATES _dependency_pkgs)
 
-foreach(_idl_tuple ${rosidl_generate_interfaces_IDL_TUPLES})
+foreach (_idl_tuple ${rosidl_generate_interfaces_IDL_TUPLES})
     string(REPLACE ":" "/" _abs_idl_file ${_idl_tuple})
 
     if (NOT EXISTS "${_abs_idl_file}")
@@ -31,15 +45,17 @@ foreach(_idl_tuple ${rosidl_generate_interfaces_IDL_TUPLES})
 
     list(APPEND _dependency_files "${_abs_idl_file}")
     list(APPEND _dependencies "${_idl_tuple}")
-endforeach()
+endforeach ()
 
 set(target_dependencies
         "${rosidl_protozero_generator_cpp_BIN}"
         ${rosidl_protozero_generator_cpp_GENERATOR_FILES}
         "${rosidl_protozero_generator_cpp_TEMPLATE_DIR}/msg.hpp.em"
         "${rosidl_protozero_generator_cpp_TEMPLATE_DIR}/msg__tags.hpp.em"
+        "${rosidl_protozero_generator_cpp_TEMPLATE_DIR}/msg__values.hpp.em"
         "${rosidl_protozero_generator_cpp_TEMPLATE_DIR}/msg__encode.hpp.em"
         "${rosidl_protozero_generator_cpp_TEMPLATE_DIR}/msg__decode.hpp.em"
+        "${rosidl_protozero_generator_cpp_TEMPLATE_DIR}/msg__clear.hpp.em"
         ${_interface_files} ${_dependency_files}
 )
 
@@ -144,13 +160,13 @@ set_target_properties(
         "${rosidl_generate_interfaces_TARGET}${_target_suffix}" PROPERTIES
         LINKER_LANGUAGE CXX
 )
-if(rosidl_generate_interfaces_LIBRARY_NAME)
+if (rosidl_generate_interfaces_LIBRARY_NAME)
     set_target_properties("${rosidl_generate_interfaces_TARGET}${_target_suffix}"
             PROPERTIES OUTPUT_NAME "${rosidl_generate_interfaces_LIBRARY_NAME}${_target_suffix}"
     )
-endif()
+endif ()
 
-if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+if (CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     if (CXX_STANDARD)
         set(_cxx_standard "${CXX_STANDARD}")
     else ()
@@ -161,7 +177,7 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
             CXX_STANDARD "${_cxx_standard}"
             COMPILE_OPTIONS -Wall -Wextra -Wpedantic
     )
-endif()
+endif ()
 
 set_property(
         TARGET "${rosidl_generate_interfaces_TARGET}${_target_suffix}"
@@ -173,7 +189,7 @@ add_dependencies(
         "${rosidl_generate_interfaces_TARGET}${_target_suffix}"
 )
 
-if(NOT rosidl_generate_interfaces_SKIP_INSTALL)
+if (NOT rosidl_generate_interfaces_SKIP_INSTALL)
     install(
             DIRECTORY "${_output_path}"
             DESTINATION "include/${PROJECT_NAME}"
@@ -186,6 +202,9 @@ if(NOT rosidl_generate_interfaces_SKIP_INSTALL)
 
     # Export modern CMake targets
     ament_export_targets("export_${rosidl_generate_interfaces_TARGET}${_target_suffix}")
+    # Downstream packages get ${PROJECT_NAME}_TARGETS${_target_suffix} for this target.
+    rosidl_export_typesupport_targets(
+            "${_target_suffix}" "${rosidl_generate_interfaces_TARGET}${_target_suffix}")
 
     install(
             TARGETS "${rosidl_generate_interfaces_TARGET}${_target_suffix}"
@@ -196,9 +215,9 @@ if(NOT rosidl_generate_interfaces_SKIP_INSTALL)
     )
 
     ament_export_dependencies("rosidl_protozero_runtime" "${_dependency_pkgs}")
-endif()
+endif ()
 
-if(BUILD_TESTING AND rosidl_generate_interfaces_ADD_LINTER_TESTS)
+if (BUILD_TESTING AND rosidl_generate_interfaces_ADD_LINTER_TESTS)
     find_package(ament_cmake_cppcheck REQUIRED)
     ament_cppcheck(TESTNAME "cppcheck_rosidl_protozero_generated_cpp" "${_output_path}")
 
@@ -220,4 +239,4 @@ if(BUILD_TESTING AND rosidl_generate_interfaces_ADD_LINTER_TESTS)
             MAX_LINE_LENGTH 0
             "${_output_path}"
     )
-endif()
+endif ()

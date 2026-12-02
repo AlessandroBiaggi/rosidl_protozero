@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+import "google/protobuf/any.proto";
+
+message AnyCases {
+  google.protobuf.Any item = 1;
+  repeated google.protobuf.Any items = 2;
+  oneof selection {
+    google.protobuf.Any selected = 3;
+    string text = 4;
+  }
+}

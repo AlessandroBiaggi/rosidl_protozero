@@ -1,3 +1,17 @@
+# Copyright 2026 Alessandro Biaggi
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 #
 # Convert non-idl interface files into `.idl` files.
 #
@@ -26,7 +40,6 @@ function(rosidl_protozero_adapt_interfaces idl_var arguments_file)
 
     set(idl_output "${CMAKE_CURRENT_BINARY_DIR}/rosidl_protozero_adapter/${ARG_TARGET}.idls")
     set(pkt_output "${CMAKE_CURRENT_BINARY_DIR}/rosidl_protozero_adapter/${ARG_TARGET}.pkts")
-    set(spk_output "${CMAKE_CURRENT_BINARY_DIR}/rosidl_protozero_adapter/${ARG_TARGET}.spks")
 
     execute_process(
             COMMAND
@@ -36,7 +49,6 @@ function(rosidl_protozero_adapt_interfaces idl_var arguments_file)
             --output-dir "${CMAKE_CURRENT_BINARY_DIR}/rosidl_protozero_adapter/${PROJECT_NAME}"
             --idl-output-file "${idl_output}"
             --pkt-output-file "${pkt_output}"
-            --spk-output-file "${spk_output}"
             --pb-output-file "${ARG_OUTPUT}"
             OUTPUT_VARIABLE output
             ERROR_VARIABLE error
@@ -45,6 +57,10 @@ function(rosidl_protozero_adapt_interfaces idl_var arguments_file)
 
     if (NOT result EQUAL 0)
         message(FATAL_ERROR "Generate process return code ${result}:\n${error}")
+    endif ()
+
+    if (error)
+        message(WARNING "${error}")
     endif ()
 
     file(STRINGS "${idl_output}" idl_tuples)

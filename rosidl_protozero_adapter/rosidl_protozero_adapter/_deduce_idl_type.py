@@ -1,3 +1,17 @@
+# Copyright 2026 Alessandro Biaggi
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 from typing import Dict
 from typing import Tuple
 
@@ -7,10 +21,11 @@ from google.protobuf.descriptor_pb2 import \
     OneofDescriptorProto
 from rosidl_protozero.options_pb2 import \
     RosidlType, \
-    RosidlSequenceSize, \
     rosidl_field, \
     rosidl_enum, \
     rosidl_oneof
+
+from .utils import check_well_known_type_supported
 
 PROTOBUF_FIELD_TYPES_TO_IDL = {
     FieldDescriptorProto.TYPE_DOUBLE: 'double',
@@ -27,15 +42,15 @@ PROTOBUF_FIELD_TYPES_TO_IDL = {
     FieldDescriptorProto.TYPE_SFIXED64: 'int64',
     FieldDescriptorProto.TYPE_BOOL: 'boolean',
     FieldDescriptorProto.TYPE_STRING: 'string',
-    FieldDescriptorProto.TYPE_BYTES: 'std_msgs::msg::ByteMultiArray',
+    FieldDescriptorProto.TYPE_BYTES: 'sequence<octet>',
 }
 
 ROSIDL_FIELD_TYPE = {
     RosidlType.ROSIDL_TYPE_BOOLEAN: 'boolean',
     RosidlType.ROSIDL_TYPE_BYTE: 'octet',
     RosidlType.ROSIDL_TYPE_CHAR: 'char',
-    RosidlType.ROSIDL_TYPE_FLOAT32: 'float32',
-    RosidlType.ROSIDL_TYPE_FLOAT64: 'float64',
+    RosidlType.ROSIDL_TYPE_FLOAT32: 'float',
+    RosidlType.ROSIDL_TYPE_FLOAT64: 'double',
     RosidlType.ROSIDL_TYPE_INT8: 'int8',
     RosidlType.ROSIDL_TYPE_UINT8: 'uint8',
     RosidlType.ROSIDL_TYPE_INT16: 'int16',
@@ -46,6 +61,17 @@ ROSIDL_FIELD_TYPE = {
     RosidlType.ROSIDL_TYPE_UINT64: 'uint64',
     RosidlType.ROSIDL_TYPE_STRING: 'string',
     RosidlType.ROSIDL_TYPE_WSTRING: 'wstring',
+}
+
+IDL_INTEGER_RANGES = {
+    'int8': (-(2 ** 7), 2 ** 7 - 1),
+    'uint8': (0, 2 ** 8 - 1),
+    'int16': (-(2 ** 15), 2 ** 15 - 1),
+    'uint16': (0, 2 ** 16 - 1),
+    'int32': (-(2 ** 31), 2 ** 31 - 1),
+    'uint32': (0, 2 ** 32 - 1),
+    'int64': (-(2 ** 63), 2 ** 63 - 1),
+    'uint64': (0, 2 ** 64 - 1),
 }
 
 PROTOBUF_ROSIDL_CONVERTIBLE_TYPES = {
@@ -87,12 +113,30 @@ PROTOBUF_ROSIDL_CONVERTIBLE_TYPES = {
          RosidlType.ROSIDL_TYPE_UINT64),
 }
 
-PROTOBUF_WELL_KNOWN_TYPES_TO_IDL = {
-    ("google", "protobuf", "Empty"): ("std_msgs", "msg", "Empty"),
-    ("google", "protobuf", "Duration"): ("builtin_interfaces", "msg", "Duration"),
-    ("google", "protobuf", "Timestamp"): ("builtin_interfaces", "msg", "Time"),
-    # TODO add more well-known types
-}
+
+def _check_enum_values_fit(enum: EnumDescriptorProto, idl_type: str) -> None:
+    """Reject enum values the IDL constant type cannot hold.
+
+    The constants file emits one constant per value, typed after the enum
+    message. protobuf allows negative values and values beyond a narrow type,
+    which such a constant cannot represent.
+    """
+    bounds = IDL_INTEGER_RANGES.get(idl_type)
+    if bounds is None:
+        return
+    minimum, maximum = bounds
+    rejected = [
+        f"{value.name} ({value.number})"
+        for value in enum.value
+        if not minimum <= value.number <= maximum
+    ]
+    if not rejected:
+        return
+
+    raise RuntimeError(
+        f"Enum {enum.name} has values that do not fit the IDL type '{idl_type}': "
+        f"{', '.join(rejected)}; ROS IDL emits each value as a '{idl_type}' constant, "
+        "so select a signed or wider type with (rosidl_protozero.rosidl_enum).type")
 
 
 def deduce_idl_type(
@@ -100,9 +144,13 @@ def deduce_idl_type(
         proto_types: Dict[Tuple[str, ...], Tuple[str, ...]],
 ) -> str:
     if isinstance(field, FieldDescriptorProto):
-        if field.type in PROTOBUF_FIELD_TYPES_TO_IDL:
+        if field.type == FieldDescriptorProto.TYPE_BYTES:
+            t = 'rosidl_protozero_runtime::msg::Bytes'
+        elif field.type in PROTOBUF_FIELD_TYPES_TO_IDL:
             t = PROTOBUF_FIELD_TYPES_TO_IDL[field.type]
         elif field.type in (FieldDescriptorProto.TYPE_MESSAGE, FieldDescriptorProto.TYPE_ENUM):
+            check_well_known_type_supported(field.type_name)
+
             _, *type_name = field.type_name.split('.')
             type_name = tuple(type_name)
 
@@ -135,7 +183,9 @@ def deduce_idl_type(
                 t = ROSIDL_FIELD_TYPE[opts.type]
 
             if opts.HasField('sequence_capacity') or opts.HasField('sequence_size'):
-                raise RuntimeError(f"Oneof {field.name} cannot have sequence capacity or size")
+                raise RuntimeError(f"Enum {field.name} cannot have sequence capacity or size")
+
+        _check_enum_values_fit(field, t)
     elif isinstance(field, OneofDescriptorProto):
         t = PROTOBUF_FIELD_TYPES_TO_IDL[FieldDescriptorProto.TYPE_UINT32]
 

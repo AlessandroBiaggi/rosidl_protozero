@@ -1,3 +1,17 @@
+# Copyright 2026 Alessandro Biaggi
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 from typing import Tuple
 
 import re
@@ -5,8 +19,7 @@ import pathlib
 
 from rosidl_protozero_pycommon import \
     NamingConvention, \
-    to_snake_case, \
-    to_pascal_case
+    to_snake_case
 
 from rosidl_protozero_adapter import IdlNamingConvention
 
@@ -19,7 +32,7 @@ class CppNamingConvention(NamingConvention):
         self._package_name = package_name
 
         self._idl_naming_convention = IdlNamingConvention()
-        self._namespace = ('pbf', )
+        self._namespace = ('pbf',)
 
     def namespace(self) -> str:
         return '::'.join(self._namespace)
@@ -42,17 +55,32 @@ class CppNamingConvention(NamingConvention):
     def struct_header_path(self, message_name: str | Tuple[str, ...]) -> pathlib.Path:
         return pathlib.Path('msg', self.struct_header_name(message_name)).with_suffix('.hpp')
 
+    def struct_definition_header_path(self, message_name: str | Tuple[str, ...]) -> pathlib.Path:
+        return pathlib.Path(
+            'msg', 'detail', f"{self.struct_header_name(message_name)}__struct").with_suffix('.hpp')
+
     def struct_interface_header_path(self, message_name: str | Tuple[str, ...]) -> pathlib.Path:
         return pathlib.Path(*self._namespace, f"{self.struct_header_name(message_name)}").with_suffix('.hpp')
 
     def struct_tags_header_path(self, message_name: str | Tuple[str, ...]) -> pathlib.Path:
-        return pathlib.Path(*self._namespace, 'detail', f"{self.struct_header_name(message_name)}__tags").with_suffix('.hpp')
+        return pathlib.Path(*self._namespace, 'detail', f"{self.struct_header_name(message_name)}__tags").with_suffix(
+            '.hpp')
+
+    def struct_values_header_path(self, message_name: str | Tuple[str, ...]) -> pathlib.Path:
+        return pathlib.Path(*self._namespace, 'detail', f"{self.struct_header_name(message_name)}__values").with_suffix(
+            '.hpp')
 
     def struct_encode_header_path(self, message_name: str | Tuple[str, ...]) -> pathlib.Path:
-        return pathlib.Path(*self._namespace, 'detail', f"{self.struct_header_name(message_name)}__encode").with_suffix('.hpp')
+        return pathlib.Path(*self._namespace, 'detail', f"{self.struct_header_name(message_name)}__encode").with_suffix(
+            '.hpp')
 
     def struct_decode_header_path(self, message_name: str | Tuple[str, ...]) -> pathlib.Path:
-        return pathlib.Path(*self._namespace, 'detail', f"{self.struct_header_name(message_name)}__decode").with_suffix('.hpp')
+        return pathlib.Path(*self._namespace, 'detail', f"{self.struct_header_name(message_name)}__decode").with_suffix(
+            '.hpp')
+
+    def struct_clear_header_path(self, message_name: str | Tuple[str, ...]) -> pathlib.Path:
+        return pathlib.Path(*self._namespace, 'detail', f"{self.struct_header_name(message_name)}__clear").with_suffix(
+            '.hpp')
 
     def visibility_control_header_path(self) -> pathlib.Path:
         return pathlib.Path('rosidl_protozero_generator_cpp__visibility_control').with_suffix('.hpp')
@@ -104,3 +132,6 @@ class CppNamingConvention(NamingConvention):
 
     def validate_decl(self) -> str:
         return 'validate'
+
+    def is_declared_decl(self) -> str:
+        return 'is_declared'
