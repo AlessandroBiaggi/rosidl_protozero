@@ -20,6 +20,8 @@
 #include <string>
 
 #include <rosidl_protozero_tests/pbf/collections.hpp>
+#include <rosidl_protozero_tests/pbf/fixed_numbers.hpp>
+#include <rosidl_protozero_tests/pbf/fixed_sequences.hpp>
 #include <rosidl_protozero_tests/pbf/legacy.hpp>
 #include <rosidl_protozero_tests/pbf/maps.hpp>
 #include <rosidl_protozero_tests/pbf/options.hpp>

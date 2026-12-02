@@ -38,6 +38,44 @@ enum Direction {
   DIRECTION_DOWN = -1;
 }
 
+message FixedItem {
+  int32 value = 1;
+}
+
+message FixedNumbers {
+  repeated int32 values = 1 [(rosidl_protozero.rosidl_field) = {
+    sequence_size: ROSIDL_SEQUENCE_FIXED_SIZE
+    sequence_capacity: 2
+  }];
+}
+
+message FixedSequences {
+  repeated int32 numbers = 1 [(rosidl_protozero.rosidl_field) = {
+    sequence_size: ROSIDL_SEQUENCE_FIXED_SIZE
+    sequence_capacity: 2
+  }];
+  repeated int32 unpacked_numbers = 2 [packed = false, (rosidl_protozero.rosidl_field) = {
+    sequence_size: ROSIDL_SEQUENCE_FIXED_SIZE
+    sequence_capacity: 2
+  }];
+  repeated string texts = 3 [(rosidl_protozero.rosidl_field) = {
+    sequence_size: ROSIDL_SEQUENCE_FIXED_SIZE
+    sequence_capacity: 2
+  }];
+  repeated bytes blobs = 4 [(rosidl_protozero.rosidl_field) = {
+    sequence_size: ROSIDL_SEQUENCE_FIXED_SIZE
+    sequence_capacity: 2
+  }];
+  repeated Level levels = 5 [(rosidl_protozero.rosidl_field) = {
+    sequence_size: ROSIDL_SEQUENCE_FIXED_SIZE
+    sequence_capacity: 2
+  }];
+  repeated FixedItem items = 6 [(rosidl_protozero.rosidl_field) = {
+    sequence_size: ROSIDL_SEQUENCE_FIXED_SIZE
+    sequence_capacity: 2
+  }];
+}
+
 message Options {
   // int32 on the wire, int8 in ROS.
   int32 narrow_int = 1 [(rosidl_protozero.rosidl_field).type = ROSIDL_TYPE_INT8];

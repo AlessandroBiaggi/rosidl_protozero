@@ -35,6 +35,10 @@ namespace std_msgs::pbf {
         const AllocatorT & = AllocatorT()
     ) noexcept {
         rosidl_protozero::decode_status status{};
+        if (options.depth > options.max_depth) {
+            status.record(rosidl_protozero::decode_status::limit_exceeded, 0U, options.depth);
+            return status;
+        }
         if (options.depth == 0U && src.data().size() > options.max_bytes) {
             status.record(rosidl_protozero::decode_status::limit_exceeded);
             return status;

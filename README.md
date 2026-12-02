@@ -284,9 +284,9 @@ given on the command line.
   messages hold int32 seconds: values outside that range are reported as
   `invalid_scalar_value` on decode, while on encode every ROS value already
   fits the int64 field;
-- fixed-size (`ROSIDL_SEQUENCE_FIXED_SIZE`) sequences are rejected at
-  generation time, because they map to `std::array` and the generated
-  encode/decode functions expect resizeable containers.
+- fixed-size (`ROSIDL_SEQUENCE_FIXED_SIZE`) sequences map to fixed arrays;
+  decoding reports `insufficient_elements` when too few values arrive and
+  `limit_exceeded` when too many arrive.
 
 ## License
 

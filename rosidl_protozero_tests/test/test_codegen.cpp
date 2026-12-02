@@ -829,6 +829,10 @@ namespace {
         ok_text << rosidl_protozero::decode_status{};
         EXPECT_EQ(ok_text.str(), "ok");
         EXPECT_EQ(rosidl_protozero::decode_status{}.to_string(), "ok");
+        EXPECT_EQ(
+            rosidl_protozero::decode_status{
+                rosidl_protozero::decode_status::insufficient_elements}.to_string(),
+            "insufficient_elements");
 
         rosidl_protozero::encode_status encoded{};
         encoded.record(
@@ -851,8 +855,8 @@ namespace {
         EXPECT_TRUE(status.has(rosidl_protozero::decode_status::limit_exceeded));
         auto const failure = status.first();
         EXPECT_EQ(failure.flag, rosidl_protozero::decode_status::limit_exceeded);
-        EXPECT_EQ(failure.field, msg::Presence::STAMP_NUMBER);
-        EXPECT_EQ(failure.depth, 0u);
+        EXPECT_EQ(failure.field, 0u);
+        EXPECT_EQ(failure.depth, 1u);
         // The rejected submessage is left alone, the message is incomplete.
         EXPECT_EQ(decoded.stamp.sec, 0);
     }
@@ -1078,6 +1082,101 @@ namespace {
         EXPECT_EQ(decoded.pick, msg::Options::PICK__ONEOF__NUMBER);
         EXPECT_EQ(decoded.number, cases::kOptionsNumber);
         EXPECT_TRUE(decoded.name.empty());
+    }
+
+    TEST(Codegen, FixedSequencesRoundTrip) {
+        msg::FixedSequences value;
+        value.numbers = {17, -4};
+        value.unpacked_numbers = {6, 9};
+        value.texts = {"first", "second"};
+        value.blobs[0].data = {0x10, 0x20};
+        value.blobs[1].data = {0x30};
+        value.levels[0].value = 1;
+        value.levels[1].value = 2;
+        value.items[0].value = 31;
+        value.items[1].value = -32;
+
+        auto const buffer = encode<msg::FixedSequences, pbf::FixedSequences>(value);
+        msg::FixedSequences decoded;
+        protozero::pbf_reader reader{buffer.data(), buffer.size()};
+        ASSERT_TRUE(pbf::decode(reader, decoded));
+
+        EXPECT_EQ(decoded.numbers, value.numbers);
+        EXPECT_EQ(decoded.unpacked_numbers, value.unpacked_numbers);
+        EXPECT_EQ(decoded.texts, value.texts);
+        EXPECT_EQ(decoded.blobs[0].data, value.blobs[0].data);
+        EXPECT_EQ(decoded.blobs[1].data, value.blobs[1].data);
+        EXPECT_EQ(decoded.levels[0].value, 1u);
+        EXPECT_EQ(decoded.levels[1].value, 2u);
+        EXPECT_EQ(decoded.items[0].value, 31);
+        EXPECT_EQ(decoded.items[1].value, -32);
+    }
+
+    TEST(Codegen, FixedSequenceCountsElementsAcrossOccurrences) {
+        // Two separate packed occurrences form one fixed-size sequence.
+        std::string bytes{
+            static_cast<char>((1 << 3) | 2), 1, 7,
+            static_cast<char>((1 << 3) | 2), 1, 8};
+        msg::FixedNumbers decoded;
+        protozero::pbf_reader reader{bytes.data(), bytes.size()};
+        ASSERT_TRUE(pbf::decode(reader, decoded));
+        EXPECT_EQ(decoded.values[0], 7);
+        EXPECT_EQ(decoded.values[1], 8);
+    }
+
+    TEST(Codegen, FixedSequenceDecodeOverwritesFromTheBeginning) {
+        std::string first{
+            static_cast<char>((1 << 3) | 2), 2, 7, 8};
+        std::string second{
+            static_cast<char>((1 << 3) | 2), 2, 9, 10};
+        msg::FixedNumbers decoded;
+        protozero::pbf_reader first_reader{first.data(), first.size()};
+        ASSERT_TRUE(pbf::decode(first_reader, decoded));
+        protozero::pbf_reader second_reader{second.data(), second.size()};
+        ASSERT_TRUE(pbf::decode(second_reader, decoded));
+        EXPECT_EQ(decoded.values[0], 9);
+        EXPECT_EQ(decoded.values[1], 10);
+    }
+
+    TEST(Codegen, FixedSequenceTooFewElementsReportsInsufficientElements) {
+        std::string bytes{
+            static_cast<char>((1 << 3) | 2), 1, 7};
+        msg::FixedNumbers decoded;
+        protozero::pbf_reader reader{bytes.data(), bytes.size()};
+        auto const status = pbf::decode(reader, decoded);
+
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::insufficient_elements));
+        EXPECT_EQ(status.first().flag, rosidl_protozero::decode_status::insufficient_elements);
+        EXPECT_EQ(status.first().field, msg::FixedNumbers::VALUES_NUMBER);
+        EXPECT_EQ(decoded.values[0], 7);
+    }
+
+    TEST(Codegen, FixedSequenceTooManyElementsReportsLimitExceeded) {
+        std::string bytes{
+            static_cast<char>((1 << 3) | 2), 3, 7, 8, 9};
+        msg::FixedNumbers decoded;
+        protozero::pbf_reader reader{bytes.data(), bytes.size()};
+        auto const status = pbf::decode(reader, decoded);
+
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::limit_exceeded));
+        EXPECT_FALSE(status.has(rosidl_protozero::decode_status::insufficient_elements));
+        EXPECT_EQ(decoded.values[0], 7);
+        EXPECT_EQ(decoded.values[1], 8);
+    }
+
+    TEST(Codegen, FixedSequenceDecodeLimitReportsBothFailures) {
+        std::string bytes{
+            static_cast<char>((1 << 3) | 2), 2, 7, 8};
+        msg::FixedNumbers decoded;
+        protozero::pbf_reader reader{bytes.data(), bytes.size()};
+        rosidl_protozero::decode_options options;
+        options.max_elements = 1;
+        auto const status = pbf::decode(reader, decoded, options, std::allocator<void>{});
+
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::limit_exceeded));
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::insufficient_elements));
+        EXPECT_EQ(status.first().flag, rosidl_protozero::decode_status::limit_exceeded);
+        EXPECT_EQ(decoded.values[0], 7);
     }
 
     // A negative enum value costs ten bytes on the wire; it has to come back as the

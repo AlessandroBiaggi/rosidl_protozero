@@ -44,11 +44,12 @@ field_idl_name = naming_convention.field(message.name, field.name)
 @[  if field_opts.sequence_size == RosidlSequenceSize.ROSIDL_SEQUENCE_DYNAMIC_SIZE]@
     sequence<@(field_idl_type)> @(field_idl_name);
 @[  elif field_opts.sequence_size == RosidlSequenceSize.ROSIDL_SEQUENCE_FIXED_SIZE]@
-@{raise RuntimeError(
-    f"Field '{field.name}' in message '{message.name}' requests a fixed size "
-    f"sequence, which maps to std::array and is not supported by the generated "
-    f"encode/decode functions; use ROSIDL_SEQUENCE_DYNAMIC_SIZE or "
-    f"ROSIDL_SEQUENCE_BOUNDED_SIZE") }@
+@{
+assert field_opts.HasField('sequence_capacity') and field_opts.sequence_capacity > 0, \
+    f"Repeated field with fixed size '{field.name}' " \
+    f"in message '{message.name}' must have a sequence capacity greater than zero"
+}@
+    @(field_idl_type) @(field_idl_name)[@(field_opts.sequence_capacity)];
 @[  elif field_opts.sequence_size == RosidlSequenceSize.ROSIDL_SEQUENCE_BOUNDED_SIZE]@
 @{
 assert field_opts.HasField('sequence_capacity') and field_opts.sequence_capacity > 0, \

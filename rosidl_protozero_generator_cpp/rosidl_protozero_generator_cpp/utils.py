@@ -16,6 +16,8 @@
 
 from google.protobuf.descriptor_pb2 import FieldDescriptorProto
 
+from rosidl_protozero.options_pb2 import RosidlSequenceSize, rosidl_field
+
 
 def is_repeated(
         field: FieldDescriptorProto,
@@ -31,6 +33,16 @@ def is_required(
 ) -> bool:
     """Whether the field is a proto2 required field."""
     return field.HasField('label') and field.label == FD.Label.LABEL_REQUIRED
+
+
+def is_fixed_sequence(field: FieldDescriptorProto) -> bool:
+    """Whether a repeated field has a fixed-size ROS sequence option."""
+    return (
+        is_repeated(field) and
+        field.options.HasExtension(rosidl_field) and
+        field.options.Extensions[rosidl_field].sequence_size ==
+        RosidlSequenceSize.ROSIDL_SEQUENCE_FIXED_SIZE
+    )
 
 
 def is_packable(
