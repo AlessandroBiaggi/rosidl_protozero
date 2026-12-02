@@ -1,3 +1,17 @@
+# Copyright 2026 Alessandro Biaggi
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 #
 # Generate code for ROS IDL files using all available generators.
 #
@@ -66,7 +80,6 @@ macro(rosidl_protozero_generate_interfaces target)
         )
     endif ()
 
-    _rosidl_protozero_cmake_register_package_hook()
     if (NOT _ARG_SKIP_INSTALL)
         ament_export_dependencies("${_dependencies}")
     endif ()
@@ -236,12 +249,12 @@ macro(rosidl_protozero_generate_interfaces target)
             list(APPEND _dep_interface_pb_tuples "${_dep}:${_tuple}")
         endforeach ()
         foreach (_tuple ${${_dep}_DEPENDENCY_TUPLES})
-            string(REPLACE ":" "/" _pb_tuple_parts "${_tuple}")
             list(APPEND _dep_interface_pb_tuples "${_tuple}")
         endforeach ()
     endforeach ()
+    list(REMOVE_DUPLICATES _dep_interface_pb_tuples)
 
-    if (_interface_proto_tuples)
+    if (_interface_proto_tuples OR _interface_pb_tuples)
         set(_adapter_arguments_file "${CMAKE_CURRENT_BINARY_DIR}/rosidl_protozero_adapter__arguments__${target}.json")
         set(_output_interface_pb_file "${_output_dir}/rosidl_protozero_adapter__${target}.pb")
 
@@ -262,8 +275,10 @@ macro(rosidl_protozero_generate_interfaces target)
                 OUTPUT "${_output_interface_pb_file}"
         )
 
-        list(APPEND _interface_pb_tuples "${_output_dir}:rosidl_protozero_adapter__${target}.pb")
-        list(APPEND _interface_pb_files "${_output_interface_pb_file}")
+        if (_interface_proto_tuples)
+            list(APPEND _interface_pb_tuples "${_output_dir}:rosidl_protozero_adapter__${target}.pb")
+            list(APPEND _interface_pb_files "${_output_interface_pb_file}")
+        endif ()
     endif ()
 
     set(_target_dependencies
@@ -274,14 +289,6 @@ macro(rosidl_protozero_generate_interfaces target)
             "${rosidl_protozero_adapter_TEMPLATE_DIR}/struct__field.idl.em"
             "${rosidl_protozero_adapter_TEMPLATE_DIR}/struct__stamped.idl.em"
     )
-
-    foreach (_dep ${_dependencies})
-        foreach (_idl_file ${${_dep}_IDL_FILES})
-            set(_abs_idl_file "${${_dep}_DIR}/../${_idl_file}")
-            normalize_path(_abs_idl_file "${_abs_idl_file}")
-            list(APPEND _dep_files "${_abs_idl_file}")
-        endforeach ()
-    endforeach ()
 
     add_custom_target(
             "${target}" ALL
@@ -383,13 +390,14 @@ macro(rosidl_protozero_generate_interfaces target)
     endif ()
 
     if (NOT _ARG_SKIP_INSTALL)
-        if (_interface_proto_tuples)
+        if (_interface_proto_tuples OR _interface_pb_tuples)
+            # The descriptor set is installed by the _interface_pb_tuples loop
+            # below; listing it here again would install the same file twice.
             install(
                     FILES
-                    "${_output_interface_pb_file}"
                     "${_output_dir}/${target}.pkts"
-                    "${_output_dir}/${target}.spks"
                     DESTINATION "share/${PROJECT_NAME}"
+                    RENAME "rosidl_protozero_adapter__${target}.pkts"
             )
         endif ()
 
@@ -421,15 +429,20 @@ macro(rosidl_protozero_generate_interfaces target)
                     DESTINATION "share/${PROJECT_NAME}/${_relative_interface_dir}"
             )
 
-            get_filename_component(_name "${_interface_file}" NAME)
-            list(APPEND _rosidl_protozero_cmake_INTERFACE_FILES "${_relative_interface_file}")
+            # Only descriptor sets can be consumed by dependents; the raw
+            # .proto/.idl inputs travel through the interface files above.
+            get_filename_component(_interface_ext "${_interface_file}" EXT)
+            if (_interface_ext STREQUAL ".pb")
+                list(REMOVE_DUPLICATES _rosidl_protozero_cmake_INTERFACE_FILES)
+                list(APPEND _rosidl_protozero_cmake_INTERFACE_FILES "${_relative_interface_file}")
+                list(REMOVE_DUPLICATES _rosidl_protozero_cmake_INTERFACE_FILES)
+            endif ()
         endforeach ()
-
-        if (_interface_proto_tuples)
-            get_filename_component(_name "${_output_interface_pb_file}" NAME)
-            list(APPEND _rosidl_protozero_cmake_INTERFACE_FILES "${_name}")
-        endif ()
 
         set(_rosidl_protozero_cmake_DEPENDENCY_TUPLES ${_dep_interface_pb_tuples})
     endif ()
+
+    # Has to stay last: the hook writes the *-extras.cmake file from the
+    # variables filled above, so calling it earlier exports empty lists.
+    _rosidl_protozero_cmake_register_package_hook()
 endmacro()

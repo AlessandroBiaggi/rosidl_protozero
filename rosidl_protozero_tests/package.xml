@@ -1,37 +1,37 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>rosidl_protozero_tests</name>
-  <version>0.1.0</version>
-  <description>
-    Code generation and wire compatibility tests for rosidl_protozero. The
-    messages live in this package so that the generated C++ can be exercised
-    against google.protobuf with the same .proto files.
-  </description>
-  <maintainer email="biaggi.alessandro.official@gmail.com">Alessandro Biaggi</maintainer>
-  <license>Apache License 2.0</license>
-  <author email="biaggi.alessandro.official@gmail.com">Alessandro Biaggi</author>
+    <name>rosidl_protozero_tests</name>
+    <version>0.1.0</version>
+    <description>
+        Code generation and wire compatibility tests for rosidl_protozero. The
+        messages live in this package so that the generated C++ can be exercised
+        against google.protobuf with the same .proto files.
+    </description>
+    <maintainer email="biaggi.alessandro.official@gmail.com">Alessandro Biaggi</maintainer>
+    <license>Apache License 2.0</license>
+    <url type="repository">https://github.com/AlessandroBiaggi/rosidl_protozero</url>
+    <url type="bugtracker">https://github.com/AlessandroBiaggi/rosidl_protozero/issues</url>
+    <author email="biaggi.alessandro.official@gmail.com">Alessandro Biaggi</author>
 
-  <url type="repository">https://github.com/AlessandroBiaggi/rosidl_protozero</url>
-  <url type="bugtracker">https://github.com/AlessandroBiaggi/rosidl_protozero/issues</url>
+    <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <buildtool_depend>ament_cmake</buildtool_depend>
+    <depend>rosidl_protozero_default_generators</depend>
+    <depend>rosidl_protozero_tests_dep</depend>
 
-  <depend>rosidl_default_generators</depend>
-  <depend>rosidl_protozero_cmake</depend>
-  <depend>rosidl_protozero_generator_cpp</depend>
-  <depend>rosidl_protozero_runtime</depend>
+    <test_depend>ament_cmake_gtest</test_depend>
+    <test_depend>ament_cmake_pytest</test_depend>
+    <test_depend>ament_index_python</test_depend>
+    <test_depend>rosidl_protozero_adapter</test_depend>
+    <test_depend>rosidl_protozero_generator_cpp</test_depend>
+    <test_depend>rosidl_protozero_tests_pb</test_depend>
+    <test_depend>protobuf-dev</test_depend>
+    <test_depend>python3-protobuf</test_depend>
 
-  <test_depend>ament_cmake_gtest</test_depend>
-  <test_depend>ament_cmake_pytest</test_depend>
-  <test_depend>ament_index_python</test_depend>
-  <test_depend>protobuf-dev</test_depend>
-  <test_depend>python3-protobuf</test_depend>
+    <member_of_group>rosidl_interface_packages</member_of_group>
+    <member_of_group>rosidl_protozero_interface_packages</member_of_group>
 
-  <member_of_group>rosidl_interface_packages</member_of_group>
-  <member_of_group>rosidl_protozero_interface_packages</member_of_group>
-
-  <export>
-    <build_type>ament_cmake</build_type>
-  </export>
+    <export>
+        <build_type>ament_cmake</build_type>
+    </export>
 </package>

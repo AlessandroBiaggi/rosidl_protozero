@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: ROS ${{ matrix.ros_distro }}, protobuf ${{ matrix.protobuf_version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each distro is run with the protobuf runtime it ships and with a newer
+        # one. The newer runtime has to be loadable by the distro's protoc,
+        # which generates options_pb2.py at build time: 3.20 still accepts the
+        # bindings protoc 3.12 emits on jammy, 5.x accepts the ones 3.21 emits
+        # on noble.
+        include:
+          - ros_distro: humble
+            protobuf_version: system
+          - ros_distro: humble
+            protobuf_version: "3.20.3"
+          - ros_distro: jazzy
+            protobuf_version: system
+          - ros_distro: jazzy
+            protobuf_version: "5.29.5"
+    steps:
+      - name: Check out the repository and the protozero submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build the test image
+        run: |
+          docker build \
+            --file .github/ci/Dockerfile \
+            --build-arg ROS_DISTRO="${{ matrix.ros_distro }}" \
+            --build-arg PROTOBUF_VERSION="${{ matrix.protobuf_version }}" \
+            --tag "rosidl-protozero-ci:${{ matrix.ros_distro }}-${{ matrix.protobuf_version }}" \
+            .
+
+      - name: Build the workspace and run the tests
+        run: docker run --rm "rosidl-protozero-ci:${{ matrix.ros_distro }}-${{ matrix.protobuf_version }}"

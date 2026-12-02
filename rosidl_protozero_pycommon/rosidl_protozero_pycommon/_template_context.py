@@ -1,3 +1,17 @@
+# Copyright 2026 Alessandro Biaggi
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 from typing import Any
 from typing import Dict
 from typing import Iterable
@@ -47,7 +61,7 @@ class TemplateContext:
 
             output_file.write_text(content, encoding=encoding)
         except Exception as e:
-            raise RuntimeError(f"Error processing template {template_name}") from e
+            raise RuntimeError(f"Error processing template {template_name}: {e}") from e
 
     def evaluate_template(
             self,
@@ -79,10 +93,10 @@ class TemplateContext:
                     'TEMPLATE' not in ctx_locals
             ):
                 ctx_locals['TEMPLATE'] = (
-                    lambda recursive_template_name, *, recursive_resolve_paths=None, **kwargs:
+                    lambda name, *, recursive_resolve_paths=None, **kwargs:
                     self._recursively_evaluate_template(
                         interpreter=interpreter,
-                        template_name=recursive_template_name,
+                        template_name=name,
                         resolve_paths=(
                             {*recursive_resolve_paths, *all_resolve_paths}
                             if recursive_resolve_paths is not None
@@ -94,7 +108,9 @@ class TemplateContext:
 
             ctx_locals = mix_dicts(self._globals, ctx_locals)
 
-            template_path = self._resolve_absolute_template_path(template_name, resolve_paths=all_resolve_paths)
+            template_path = self._resolve_absolute_template_path(
+                template_name, resolve_paths=all_resolve_paths,
+            )
             template_path = str(template_path)
 
             with open(template_path, 'r') as h:
@@ -117,7 +133,7 @@ class TemplateContext:
 
             return output.getvalue()
         except Exception as e:
-            raise RuntimeError(f"Error processing template {template_name}") from e
+            raise RuntimeError(f"Error processing template {template_name}: {e}") from e
         finally:
             interpreter.shutdown()
 
@@ -129,7 +145,9 @@ class TemplateContext:
             **kwargs: dict,
     ) -> None:
         try:
-            template_path = self._resolve_absolute_template_path(template_name, resolve_paths=resolve_paths)
+            template_path = self._resolve_absolute_template_path(
+                template_name, resolve_paths=resolve_paths,
+            )
             template_path = str(template_path)
 
             ctx_locals = mix_dicts(self._globals, kwargs)
@@ -152,7 +170,8 @@ class TemplateContext:
                 'afterInclude',
             )
         except Exception as e:
-            raise RuntimeError(f"Error processing recursive template {template_name}") from e
+            raise RuntimeError(
+                f"Error processing recursive template {template_name}: {e}") from e
 
     def _resolve_absolute_template_path(
             self,

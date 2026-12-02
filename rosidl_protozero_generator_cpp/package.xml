@@ -9,10 +9,9 @@
 
     <maintainer email="biaggi.alessandro.official@gmail.com">Alessandro Biaggi</maintainer>
     <license>Apache License 2.0</license>
-    <author email="biaggi.alessandro.official@gmail.com">Alessandro Biaggi</author>
-
     <url type="repository">https://github.com/AlessandroBiaggi/rosidl_protozero</url>
     <url type="bugtracker">https://github.com/AlessandroBiaggi/rosidl_protozero/issues</url>
+    <author email="biaggi.alessandro.official@gmail.com">Alessandro Biaggi</author>
 
     <buildtool_depend>ament_cmake</buildtool_depend>
     <buildtool_depend>ament_cmake_python</buildtool_depend>
@@ -32,8 +31,7 @@
     <exec_depend>rosidl_protozero_adapter</exec_depend>
     <exec_depend>rosidl_protozero_pycommon</exec_depend>
 
-    <test_depend>ament_lint_auto</test_depend>
-    <test_depend>ament_lint_common</test_depend>
+
 
     <member_of_group>rosidl_protozero_generator_packages</member_of_group>
 

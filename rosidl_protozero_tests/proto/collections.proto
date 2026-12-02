@@ -1,0 +1,49 @@
+// Copyright 2026 Alessandro Biaggi
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+syntax = "proto3";
+
+// Strings, bytes, repeated fields (packed, explicitly unpacked and
+// non-packable element types) and oneofs. The proto has no package on purpose,
+// see base.proto.
+
+enum Color {
+  COLOR_UNKNOWN = 0;
+  COLOR_RED = 1;
+  COLOR_BLUE = 2;
+}
+
+message Item {
+  int32 value = 1;
+}
+
+message Collections {
+  string text = 1;
+  bytes blob = 2;
+  repeated int32 packed_numbers = 3;
+  repeated int32 unpacked_numbers = 4 [packed = false];
+  repeated string texts = 5;
+  repeated bytes blobs = 6;
+  repeated Item items = 7;
+  repeated Color colors = 8;
+  // An explicitly unpacked enum sequence: the encoder drops an undeclared
+  // value and still writes the elements after it.
+  repeated Color unpacked_colors = 13 [packed = false];
+  oneof choice {
+    int32 number = 9;
+    string name = 10;
+    Item item = 11;
+    Color color = 12;
+  }
+}

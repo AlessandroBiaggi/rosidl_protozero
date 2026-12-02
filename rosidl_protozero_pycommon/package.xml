@@ -9,10 +9,9 @@
 
   <maintainer email="biaggi.alessandro.official@gmail.com">Alessandro Biaggi</maintainer>
   <license>Apache License 2.0</license>
-  <author email="biaggi.alessandro.official@gmail.com">Alessandro Biaggi</author>
-
   <url type="repository">https://github.com/AlessandroBiaggi/rosidl_protozero</url>
   <url type="bugtracker">https://github.com/AlessandroBiaggi/rosidl_protozero/issues</url>
+  <author email="biaggi.alessandro.official@gmail.com">Alessandro Biaggi</author>
 
   <buildtool_depend>python3</buildtool_depend>
   <buildtool_depend>python3-setuptools</buildtool_depend>
@@ -21,9 +20,6 @@
   <exec_depend>python3-protobuf</exec_depend>
   <exec_depend>python3-empy</exec_depend>
 
-  <test_depend>ament_copyright</test_depend>
-  <test_depend>ament_flake8</test_depend>
-  <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
 
   <export>

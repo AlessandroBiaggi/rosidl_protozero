@@ -1,28 +1,100 @@
-from typing import Dict
+# Copyright 2026 Alessandro Biaggi
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 from typing import Iterable
 from typing import Tuple
 
-import itertools
 import pathlib
 import subprocess
+import sys
 
 from ament_index_python import get_package_share_directory
 
-import google.protobuf.text_format as text_format
 import google.protobuf.descriptor_pb2 as descriptor_pb2
-import google.protobuf.compiler.plugin_pb2 as plugin_pb2
 import google.protobuf.descriptor as descriptor
-import google.protobuf.message_factory as message_factory
 
-import rosidl_protozero.options_pb2
-
+from rosidl_protozero.options_pb2 import rosidl_field
 from rosidl_protozero_pycommon import \
     TemplateContext, \
-    filter_messages, \
-    filter_tuples
+    collect_messages, \
+    filter_messages
 
 from ._idl_naming_convention import IdlNamingConvention
-from ._deduce_idl_type import PROTOBUF_WELL_KNOWN_TYPES_TO_IDL
+from ._validate import \
+    check_generated_names, \
+    check_oneof_discriminators, \
+    check_recursion
+from .utils import \
+    PROTOBUF_WELL_KNOWN_TYPES_TO_IDL, \
+    check_well_known_type_supported, \
+    fields_with_presence
+
+
+def _proto3_optional_arguments() -> list:
+    """protoc before 3.15 only accepts proto3 optional fields behind a flag."""
+    try:
+        result = subprocess.run(
+            ['protoc', '--version'], capture_output=True, text=True, check=True)
+        version = result.stdout.strip().split()[-1]
+        major, minor = (int(part) for part in version.split('.')[:2])
+    except Exception:
+        return []
+
+    if (major, minor) < (3, 15):
+        return ['--experimental_allow_proto3_optional']
+
+    return []
+
+
+def _unsupported_construct(proto_file: str, construct: str) -> RuntimeError:
+    return RuntimeError(f"Unsupported construct in '{proto_file}': {construct}")
+
+
+def _check_message_supported(proto_file, message, parent_names):
+    """Reject constructs the translator would otherwise drop silently."""
+    path = (*parent_names, message.name)
+    qualified_name = '.'.join(path)
+
+    if message.extension:
+        raise _unsupported_construct(
+            proto_file,
+            f"'extend' inside message '{qualified_name}' is not translated")
+
+    for field in message.field:
+        if field.type == descriptor.FieldDescriptor.TYPE_GROUP:
+            raise _unsupported_construct(
+                proto_file,
+                f"group field '{field.name}' in message '{qualified_name}' is not translated")
+        if field.HasField('default_value'):
+            raise _unsupported_construct(
+                proto_file,
+                f"proto2 default of field '{field.name}' in message "
+                f"'{qualified_name}' is not translated")
+
+    for nested in message.nested_type:
+        _check_message_supported(proto_file, nested, path)
+
+
+def _check_file_supported(fdesc):
+    if fdesc.extension:
+        raise _unsupported_construct(fdesc.name, "'extend' at file scope is not translated")
+    if fdesc.service:
+        raise _unsupported_construct(
+            fdesc.name, f"service '{fdesc.service[0].name}' is not translated")
+
+    for message in fdesc.message_type:
+        _check_message_supported(fdesc.name, message, ())
 
 
 def translate(
@@ -35,7 +107,47 @@ def translate(
         include_dir_tuples: Iterable[Tuple[pathlib.Path, pathlib.Path]],
         include_tuples: Iterable[Tuple[str, pathlib.Path]] = (),
         message_tuples: Iterable[str] = None,
-) -> Iterable[Tuple[pathlib.Path, str, pathlib.Path, pathlib.Path]]:
+) -> Iterable[Tuple[Tuple[pathlib.Path, ...], Tuple[str, ...], pathlib.Path, pathlib.Path]]:
+    return [
+        (path_parts, message_name, interface_file, stamped_interface_file)
+        for (
+                path_parts,
+                _pb_file,
+                message_name,
+                interface_file,
+                stamped_interface_file,
+                _is_map_entry,
+        )
+        in _translate_with_pb_files(
+            package_name=package_name,
+            input_tuples=input_tuples,
+            output_dir=output_dir,
+            output_file=output_file,
+            template_dir=template_dir,
+            include_dir_tuples=include_dir_tuples,
+            include_tuples=include_tuples,
+            message_tuples=message_tuples,
+        )
+    ]
+
+
+def _translate_with_pb_files(
+        *,
+        package_name: str,
+        input_tuples: Iterable[Tuple[pathlib.Path, pathlib.Path]],
+        output_dir: pathlib.Path,
+        output_file: pathlib.Path,
+        template_dir: pathlib.Path = None,
+        include_dir_tuples: Iterable[Tuple[pathlib.Path, pathlib.Path]],
+        include_tuples: Iterable[Tuple[str, pathlib.Path]] = (),
+        message_tuples: Iterable[str] = None,
+) -> Iterable[Tuple[
+        Tuple[pathlib.Path, ...],
+        pathlib.Path,
+        Tuple[str, ...],
+        pathlib.Path,
+        pathlib.Path,
+]]:
     assert all(d.is_absolute() and not f.is_absolute() for d, f in input_tuples)
 
     pb_files = []
@@ -45,12 +157,12 @@ def translate(
         if interface_file_path.suffix == '.proto':
             proto_files.append(base_path / interface_file_path)
         elif interface_file_path.suffix == '.pb':
-            pb_files.append(pathlib.Path(base_path / interface_file_path))
+            pb_files.append((pathlib.Path(base_path / interface_file_path), base_path))
         else:
             raise RuntimeError(f"Unsupported file extension '{interface_file_path.suffix}'")
 
     if proto_files:
-        argv = ["protoc"]
+        argv = ["protoc", *_proto3_optional_arguments()]
 
         share_dir = get_package_share_directory('rosidl_protozero_adapter')
         share_dir = pathlib.Path(share_dir)
@@ -60,12 +172,11 @@ def translate(
         for base_path, interface_file_path in include_dir_tuples:
             argv.append(f'-I{base_path / interface_file_path}')
 
-        for file in pb_files:
-            argv.append(f"--descriptor_set_in={file}")
-
-        if include_tuples:
-            for _, path in include_tuples:
-                argv.append(f"--descriptor_set_in={path}")
+        descriptor_sets = [str(file) for file, _ in pb_files]
+        descriptor_sets.extend(str(path) for _pkg, path in include_tuples)
+        if descriptor_sets:
+            # protoc accepts the search path only once, ':'-separated.
+            argv.append(f"--descriptor_set_in={':'.join(descriptor_sets)}")
 
         argv.append(f"--descriptor_set_out={output_file}")
 
@@ -76,54 +187,106 @@ def translate(
         if result.returncode != 0:
             raise RuntimeError(f"Protoc failed with return code {result.returncode}: {result.stderr.decode()}")
 
-        pb_files.append(output_file)
+        pb_files.append((output_file, output_file.parent))
 
     all_fdescs = {}
-    for pb_file in pb_files:
+    base_path_by_name = {}
+    pb_file_by_name = {}
+    for pb_file, base_path in pb_files:
         with pb_file.open('rb') as f:
             data = f.read()
 
         fdescs = descriptor_pb2.FileDescriptorSet.FromString(data).file
         for fdesc in fdescs:
             if fdesc.name in all_fdescs:
-                raise RuntimeError(f"Duplicate file descriptor '{fdesc.name}'")
+                if all_fdescs[fdesc.name].SerializeToString() == fdesc.SerializeToString():
+                    continue
+
+                raise RuntimeError(
+                    f"Conflicting file descriptors '{fdesc.name}' in '{pb_file}'")
 
             all_fdescs[fdesc.name] = fdesc
+            base_path_by_name[fdesc.name] = base_path
+            pb_file_by_name[fdesc.name] = pb_file
 
-    all_messages = {}  # Dict[Tuple[str, ...], Tuple[pathlib.Path, descriptor_pb2.DescriptorProto or descriptor_pb2.EnumDescriptorProto]]
+    # Fail before writing anything: a construct that has no IDL mapping would
+    # otherwise vanish from the generated interface. Resolve the include tuple
+    # each file came from so the template can import it. A descriptor set that
+    # ships without its sources has no include dir to resolve against; fall
+    # back to the tuple of the .pb it came from.
+    fdesc_tuple_by_name = {}
     for fdesc in all_fdescs.values():
+        if fdesc.name.startswith('google/protobuf/'):
+            # Well-known types map onto existing ROS messages through
+            # PROTOBUF_WELL_KNOWN_TYPES_TO_IDL; never generate them here.
+            continue
+
+        _check_file_supported(fdesc)
+
         for path_parts in include_dir_tuples:
             if (pathlib.Path(*path_parts) / fdesc.name).is_file():
-                fdesc_tuple = *path_parts, fdesc.name
+                fdesc_tuple_by_name[fdesc.name] = (*path_parts, fdesc.name)
                 break
         else:
-            raise RuntimeError(f"Could not find file for descriptor '{fdesc.name}'")
+            fdesc_tuple_by_name[fdesc.name] = (base_path_by_name[fdesc.name], fdesc.name)
 
-        proto_pkg_name = tuple(fdesc.package.split('.')) if fdesc.package else ()
+    field_flag_by_name = {}
 
-        for dep_msg in itertools.chain(fdesc.message_type, fdesc.enum_type):
-            msg_name = *proto_pkg_name, dep_msg.name
-            if msg_name in all_messages:
-                raise RuntimeError(f"Duplicate message '{'.'.join(msg_name)}'")
+    def _record_message(name, fdesc, message):
+        syntax = fdesc.syntax or 'proto2'
+        field_flag_by_name[name] = (
+            fields_with_presence(message, syntax)
+            if isinstance(message, descriptor_pb2.DescriptorProto)
+            else set()
+        )
+        if syntax == 'proto2' and isinstance(message, descriptor_pb2.DescriptorProto):
+            for field in message.field:
+                if field.label not in (
+                        descriptor_pb2.FieldDescriptorProto.LABEL_REQUIRED,
+                        descriptor_pb2.FieldDescriptorProto.LABEL_OPTIONAL,
+                ):
+                    continue
+                if not (
+                        field.HasField('options')
+                        and field.options.HasExtension(rosidl_field)
+                ):
+                    continue
 
-            all_messages[msg_name] = fdesc_tuple, dep_msg
+                options = field.options.Extensions[rosidl_field]
+                if options.HasField('optional'):
+                    field_kind = (
+                        'required'
+                        if field.label == descriptor_pb2.FieldDescriptorProto.LABEL_REQUIRED
+                        else 'optional'
+                    )
+                    qualified_field = '.'.join((*name, field.name))
+                    if field_kind == 'required':
+                        if options.optional:
+                            warning = (
+                                "proto2 required semantics win; "
+                                "`(rosidl_field).optional = true` does not make it optional."
+                            )
+                        else:
+                            warning = (
+                                "proto2 required presence wins; "
+                                "`(rosidl_field).optional = false` cannot clear its "
+                                "`has_` flag."
+                            )
+                    else:
+                        warning = None
 
-        nested_msg_stack = []
-        for dep_msg in fdesc.message_type:
-            nested_msg_stack.extend([(dep_msg.name, m) for m in dep_msg.nested_type])
-            nested_msg_stack.extend([(dep_msg.name, m) for m in dep_msg.enum_type])
+                    if warning is not None:
+                        print(
+                            f"Warning: proto2 {field_kind} field "
+                            f"'{qualified_field}': {warning}",
+                            file=sys.stderr,
+                        )
+        return fdesc_tuple_by_name[fdesc.name], pb_file_by_name[fdesc.name], message
 
-        while nested_msg_stack:
-            *parent_names, dep_msg = nested_msg_stack.pop()
-            msg_name = *proto_pkg_name, *parent_names, dep_msg.name
-            if msg_name in all_messages:
-                raise RuntimeError(f"Duplicate message '{'.'.join(msg_name)}'")
-
-            all_messages[msg_name] = fdesc_tuple, dep_msg
-
-            if isinstance(dep_msg, descriptor_pb2.DescriptorProto):
-                nested_msg_stack.extend([(*parent_names, dep_msg.name, m) for m in dep_msg.nested_type])
-                nested_msg_stack.extend([(*parent_names, dep_msg.name, m) for m in dep_msg.enum_type])
+    all_messages = collect_messages(
+        all_fdescs.values(),
+        make_value=_record_message,
+    )
 
     if template_dir is None:
         share_dir = get_package_share_directory('rosidl_protozero_adapter')
@@ -147,33 +310,34 @@ def translate(
             data = f.read()
 
         dep_fdescs = descriptor_pb2.FileDescriptorSet.FromString(data).file
-        for dep_fdesc in dep_fdescs:
-            dep_proto_pkg_name = tuple(dep_fdesc.package.split('.')) if dep_fdesc.package else ()
+        for dep_msg_name in collect_messages(dep_fdescs):
+            if dep_msg_name in proto_types:
+                raise RuntimeError(f"Duplicate message {'.'.join(dep_msg_name)}")
 
-            for dep_msg in itertools.chain(dep_fdesc.message_type, dep_fdesc.enum_type):
-                dep_msg_name_parts = *dep_proto_pkg_name, dep_msg.name
-                if dep_msg_name_parts in proto_types:
-                    raise RuntimeError(f"Duplicate message '{'.'.join(dep_msg_name_parts)}'")
+            proto_types[dep_msg_name] = dep_pkg_name, 'msg', naming_convention.struct(dep_msg_name)
 
-                proto_types[dep_msg_name_parts] = dep_pkg_name, 'msg', naming_convention.struct(dep_msg_name_parts)
+    # The checks cover every message in the descriptor set, including the ones
+    # MESSAGE_TUPLES filters out: their names are still live in proto_types.
+    all_message_descriptors = {
+        name: message for name, (_, _, message) in all_messages.items()
+    }
+    check_generated_names(
+        all_message_descriptors, naming_convention, field_flag_by_name)
+    check_recursion(all_message_descriptors)
+    check_oneof_discriminators(all_message_descriptors)
 
-            dep_nested_msg_stack = []
-            for dep_msg in dep_fdesc.message_type:
-                dep_nested_msg_stack.extend([(dep_msg.name, m) for m in dep_msg.nested_type])
-                dep_nested_msg_stack.extend([(dep_msg.name, m) for m in dep_msg.enum_type])
-
-            while dep_nested_msg_stack:
-                *dep_parent_names, dep_msg = dep_nested_msg_stack.pop()
-
-                dep_msg_name = *dep_proto_pkg_name, *dep_parent_names, dep_msg.name
-                if dep_msg_name in proto_types:
-                    raise RuntimeError(f"Duplicate message '{'.'.join(dep_msg_name)}'")
-
-                proto_types[dep_msg_name] = dep_pkg_name, 'msg', naming_convention.struct(dep_msg_name)
-
-                if isinstance(dep_msg, descriptor_pb2.DescriptorProto):
-                    dep_nested_msg_stack.extend([(*dep_parent_names, dep_msg.name, m) for m in dep_msg.nested_type])
-                    dep_nested_msg_stack.extend([(*dep_parent_names, dep_msg.name, m) for m in dep_msg.enum_type])
+    # Select the .idl files to emit; proto_types keeps every message so that a
+    # selected message still resolves the types it references.
+    if message_tuples:
+        selected_messages = filter_messages(
+            {key: message for key, (_, _, message) in all_messages.items()},
+            message_tuples,
+        )
+        all_messages = {
+            key: value
+            for key, value in all_messages.items()
+            if key in selected_messages
+        }
 
     template_ctx = TemplateContext(
         resolve_paths=[template_dir],
@@ -181,15 +345,18 @@ def translate(
             'package_name': package_name,
             'naming_convention': naming_convention,
             'proto_types': proto_types,
+            'field_flag_by_name': field_flag_by_name,
         },
     )
 
     output_paths_names_and_files = []
-    for pkg_and_msg_name, (path_parts, message) in all_messages.items():
+    for pkg_and_msg_name, (path_parts, pb_file, message) in all_messages.items():
         included_messages = set()
         if isinstance(message, descriptor_pb2.DescriptorProto):
             for field in message.field:
                 if field.type in (descriptor.FieldDescriptor.TYPE_MESSAGE, descriptor.FieldDescriptor.TYPE_ENUM):
+                    check_well_known_type_supported(field.type_name)
+
                     _, *field_pkg_and_msg_name = field.type_name.split('.')
                     field_pkg_and_msg_name = tuple(field_pkg_and_msg_name)
 
@@ -198,17 +365,18 @@ def translate(
 
                     included_messages.add(f"{'/'.join(proto_types[field_pkg_and_msg_name])}.idl")
                 elif field.type == descriptor.FieldDescriptor.TYPE_BYTES:
-                    included_messages.add('std_msgs/msg/ByteMultiArray.idl')
+                    included_messages.add('rosidl_protozero_runtime/msg/Bytes.idl')
 
         output_file = (output_dir / 'msg' / naming_convention.struct(pkg_and_msg_name)).with_suffix('.idl')
         output_file = output_file.resolve().absolute()
 
-        stamped_output_file = (output_dir / 'msg' / naming_convention.stamped_struct(pkg_and_msg_name)).with_suffix('.idl')
+        stamped_output_file = (output_dir / 'msg' / naming_convention.stamped_struct(pkg_and_msg_name)).with_suffix(
+            '.idl')
         stamped_output_file = stamped_output_file.resolve().absolute()
 
         ctx_locals = {
             'pkg_and_msg_name': pkg_and_msg_name,
-            'included_messages': included_messages,
+            'included_messages': sorted(included_messages),
             'message': message,
         }
 
@@ -225,8 +393,18 @@ def translate(
                 locals=ctx_locals,
             )
         except Exception as e:
-            raise RuntimeError(f"Error processing message {message.name}") from e
+            # Keep the reason in the message: it names the option or value that
+            # has to change, and the traceback alone buries it.
+            raise RuntimeError(f"Error processing message {message.name}: {e}") from e
 
-        output_paths_names_and_files.append((path_parts, pkg_and_msg_name, output_file, stamped_output_file))
+        output_paths_names_and_files.append(
+            (
+                path_parts,
+                pb_file,
+                pkg_and_msg_name,
+                output_file,
+                stamped_output_file,
+                isinstance(message, descriptor_pb2.DescriptorProto) and message.options.map_entry,
+            ))
 
     return output_paths_names_and_files

@@ -1,3 +1,17 @@
+# Copyright 2026 Alessandro Biaggi
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 from typing import List
 
 import argparse
@@ -8,7 +22,7 @@ import sys
 
 from ament_index_python import get_package_share_directory
 
-from ._translate import translate
+from ._translate import _translate_with_pb_files
 
 
 def main(argv: List[str] = sys.argv[1:]) -> int:
@@ -38,11 +52,7 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
     )
     parser.add_argument(
         '--pkt-output-file', type=pathlib.Path, required=True,
-        help='The output file containing the tuples for the generated .idl files'
-    )
-    parser.add_argument(
-        '--spk-output-file', type=pathlib.Path, required=True,
-        help='The output file containing the tuples for the generated .idl files'
+        help='The output file containing proto, message, regular IDL, and stamped IDL paths'
     )
     parser.add_argument(
         '--pb-output-file', type=pathlib.Path, required=True,
@@ -64,7 +74,7 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
         arguments['package_name'] = args.package_name
     elif 'package_name' not in arguments:
         print(
-            f"Package name is required",
+            "Package name is required",
             file=sys.stderr,
         )
         return -1
@@ -75,12 +85,14 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
         arguments['output_dir'] = pathlib.Path(arguments['output_dir'])
     else:
         print(
-            f"Output directory is required",
+            "Output directory is required",
             file=sys.stderr,
         )
         return -1
 
-    arguments['output_dir'].mkdir(parents=True, exist_ok=True)
+    # The arguments file may carry the output directory instead of the CLI.
+    output_dir = arguments['output_dir']
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     if args.template_dir:
         arguments['template_dir'] = args.template_dir
@@ -95,11 +107,9 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
         return -1
 
     if 'include_dir_tuples' not in arguments:
-        print(
-            f"Arguments file {args.arguments_file} is not valid: 'include_dir_tuples' is required",
-            file=sys.stderr,
-        )
-        return -1
+        # A .pb-only package has no sources to resolve imports against; the
+        # descriptor set carries every file it needs.
+        arguments['include_dir_tuples'] = []
 
     idl_tuples = []
     interface_tuples = []
@@ -109,6 +119,13 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
     for interface_tuple in arguments['interface_tuples']:
         base_path, relative_path = map(pathlib.Path, interface_tuple.rsplit(':', 1))
         interface_tuples.append((base_path, relative_path))
+
+    pb_share_paths = {
+        (base_path / relative_path).resolve(): relative_path
+        for base_path, relative_path in interface_tuples
+        if relative_path.suffix == '.pb'
+    }
+    pb_share_paths[args.pb_output_file.resolve()] = pathlib.Path(args.pb_output_file.name)
 
     for include_dir_tuple in arguments['include_dir_tuples']:
         base_path, relative_path = map(pathlib.Path, include_dir_tuple.rsplit(':', 1))
@@ -123,7 +140,7 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
             include_pb_tuples.append((dependency_package, dependency_share / relative_path))
 
     try:
-        paths_names_and_idl_files = translate(
+        paths_names_and_idl_files = _translate_with_pb_files(
             package_name=arguments['package_name'],
             input_tuples=interface_tuples,
             output_dir=arguments['output_dir'],
@@ -133,30 +150,53 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
             include_tuples=include_pb_tuples,
             message_tuples=arguments.get('message_tuples', None),
         )
-        idl_tuples.extend([
-            (proto_path, '.'.join(message_name), *map(lambda f: f.relative_to(args.output_dir), abs_idl_files))
-            for proto_path, message_name, *abs_idl_files in paths_names_and_idl_files
-        ])
+        for (
+                _proto_path,
+                pb_file,
+                message_name,
+                interface_file,
+                stamped_interface_file,
+                is_map_entry,
+        ) in paths_names_and_idl_files:
+            pb_relpath = pb_share_paths.get(pb_file.resolve())
+            if pb_relpath is None:
+                raise RuntimeError(f"No installed share path for descriptor set '{pb_file}'")
+            idl_tuples.append((
+                pb_relpath,
+                '.'.join(message_name),
+                interface_file.relative_to(output_dir),
+                stamped_interface_file.relative_to(output_dir),
+                is_map_entry,
+            ))
     except Exception as e:
         raise RuntimeError(f"Could not translate tuples: {interface_tuples}") from e
 
     try:
         args.idl_output_file.parent.mkdir(parents=True, exist_ok=True)
         args.pkt_output_file.parent.mkdir(parents=True, exist_ok=True)
-        args.spk_output_file.parent.mkdir(parents=True, exist_ok=True)
 
         with (
             args.idl_output_file.open('w') as f,
             args.pkt_output_file.open('w') as g,
-            args.spk_output_file.open('w') as h,
         ):
-            for proto_path_parts, message_name, interface_relpath, stamped_interface_relpath in idl_tuples:
-                f.write(f"{args.output_dir}:{interface_relpath}\n".replace(os.sep, '/'))
-                f.write(f"{args.output_dir}:{stamped_interface_relpath}\n".replace(os.sep, '/'))
+            for (
+                    pb_relpath,
+                    message_name,
+                    interface_relpath,
+                    stamped_interface_relpath,
+                    is_map_entry,
+            ) in idl_tuples:
+                f.write(f"{output_dir}:{interface_relpath}\n".replace(os.sep, '/'))
+                f.write(f"{output_dir}:{stamped_interface_relpath}\n".replace(os.sep, '/'))
 
-                g.write(f"{':'.join(map(str, proto_path_parts))}:{message_name}:{args.output_dir}:{interface_relpath}\n".replace(os.sep, '/'))
-                h.write(f"{':'.join(map(str, proto_path_parts))}:{message_name}:{args.output_dir}:{stamped_interface_relpath}\n".replace(os.sep, '/'))
+                # Map entries need ROS IDLs, but are not protobuf messages.
+                if not is_map_entry:
+                    g.write(
+                        (
+                            f"{pb_relpath}:{message_name}:"
+                            f"{interface_relpath}:{stamped_interface_relpath}\n"
+                        ).replace(os.sep, '/'))
     except Exception as e:
-        raise RuntimeError(f"Could not write output file") from e
+        raise RuntimeError("Could not write output file") from e
 
     return 0
