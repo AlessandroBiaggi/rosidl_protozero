@@ -40,6 +40,15 @@ class CppNamingConvention(NamingConvention):
     def struct(self, message_name: str | Tuple[str, ...]) -> str:
         return self._idl_naming_convention.struct(message_name)
 
+    def struct_type(
+            self,
+            package_name: str,
+            message_name: str | Tuple[str, ...],
+    ) -> str:
+        return '::'.join((
+            '', package_name, 'msg',
+            f'{self.struct(message_name)}_<AllocatorT>'))
+
     def stamped_struct(self, message_name: str | Tuple[str, ...]) -> str:
         return self._idl_naming_convention.stamped_struct(message_name)
 

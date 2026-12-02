@@ -53,6 +53,8 @@ namespace rosidl_protozero {
             /// `.proto` declares, including the other packing form. The field is
             /// skipped and the scan continues.
             invalid_wire_type = 1 << 6,
+            /// A fixed-size sequence had fewer elements than its declared size.
+            insufficient_elements = 1 << 7,
         };
 
         /// The first problem the decode ran into.
@@ -181,6 +183,8 @@ namespace rosidl_protozero {
                     return "limit_exceeded";
                 case invalid_wire_type:
                     return "invalid_wire_type";
+                case insufficient_elements:
+                    return "insufficient_elements";
                 default:
                     return "unknown";
             }

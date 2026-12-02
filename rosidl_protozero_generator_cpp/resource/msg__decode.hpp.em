@@ -41,7 +41,11 @@ from rosidl_protozero_adapter.utils import \
     is_synthetic_oneof
 
 from rosidl_protozero_generator_cpp import deduce_cpp_type, deduce_cpp_type_name
-from rosidl_protozero_generator_cpp.utils import is_packable, is_repeated, is_required
+from rosidl_protozero_generator_cpp.utils import \
+    is_fixed_sequence, \
+    is_packable, \
+    is_repeated, \
+    is_required
 
 header_guard = naming_convention.header_guard(package_name, 'protozero', 'detail', *pkg_and_msg_name, 'decode')
 
@@ -167,28 +171,51 @@ namespace @(package_name)::@(namespace) {
              const AllocatorT &alloc = AllocatorT()
     ) noexcept {
         rosidl_protozero::decode_status status{};
+        if (options.depth > options.max_depth) {
+            status.record(rosidl_protozero::decode_status::limit_exceeded, 0U, options.depth);
+            return status;
+        }
         if (options.depth == 0U && src.data().size() > options.max_bytes) {
             status.record(rosidl_protozero::decode_status::limit_exceeded);
             return status;
         }
         const auto start = src.data().size();
+@[  for field in filter(is_repeated, message.field)]@
+@{      field_name = naming_convention.field(pkg_and_msg_name, field.name) }@
+        const auto capacity_@(field_name) = std::min<std::size_t>(
+            options.max_elements, dst.@(field_name).max_size());
+@[      if is_fixed_sequence(field)]@
+        std::size_t index_@(field_name) = 0;
+@[      end if]@
+@[  end for]@
 @[  for field in filter(is_packable, message.field)]@
 @{      field_name = naming_convention.field(pkg_and_msg_name, field.name) }@
 @{      field_cpp_package, field_cpp_type, field_pbf_wire_type, field_pbf_type, field_pbf_getter, _, packed_pbf_getter, _ = deduce_cpp_type(field, proto_types) }@
-        // Both wire encodings of @(field_name) append the same way; only the
-        // source of the elements differs. The field stops at whichever bound
-        // is lower, the decode option or the IDL capacity.
-        const auto capacity_@(field_name) = std::min<std::size_t>(
-            options.max_elements, dst.@(field_name).max_size());
+@{      field_is_fixed_sequence = is_fixed_sequence(field) }@
+        @# Both wire encodings of @(field_name) place the elements in order; only
+        @# the source differs. The field stops at whichever bound
+        @# is lower, the decode option or the IDL capacity.
         [[maybe_unused]] const auto append_@(field_name) = [&](@(field_pbf_type) raw_value) -> bool {
-            if (dst.@(field_name).size() >= capacity_@(field_name)) {
+            if (@(field_is_fixed_sequence ? f"index_{field_name}" ! f"dst.{field_name}.size()") >= capacity_@(field_name)) {
                 status.record(
                     rosidl_protozero::decode_status::limit_exceeded,
                     @(struct_name)::@(field_name),
                     options.depth);
                 return false;
             }
+@[      if field_is_fixed_sequence]@
+            const auto index = index_@(field_name)++;
+@[      end if]@
 @[      if field.type == FieldDescriptorProto.Type.TYPE_ENUM]@
+@[          if field_is_fixed_sequence]@
+            dst.@(field_name)[index] = @(naming_convention.struct_type(*deduce_cpp_type_name(field, proto_types)))(alloc);
+            status |= @(field_cpp_package)::@(namespace)::@(validate_decl_name)(
+                raw_value,
+                dst.@(field_name)[index],
+                @(struct_name)::@(field_name),
+                options.depth,
+                static_cast<std::uint32_t>(start - src.data().size()));
+@[          else]@
             (void) dst.@(field_name).emplace_back(alloc);
             status |= @(field_cpp_package)::@(namespace)::@(validate_decl_name)(
                 raw_value,
@@ -196,13 +223,21 @@ namespace @(package_name)::@(namespace) {
                 @(struct_name)::@(field_name),
                 options.depth,
                 static_cast<std::uint32_t>(start - src.data().size()));
+@[          end if]@
 @[      elif field_pbf_type != field_cpp_type]@
+@[          if field_is_fixed_sequence]@
+            dst.@(field_name)[index] = {};
+@[          end if]@
             using value_type = std::common_type_t<@(field_pbf_type), @(field_cpp_type)>;
             constexpr auto min = static_cast<value_type>(std::numeric_limits<@(field_cpp_type)>::lowest());
             constexpr auto max = static_cast<value_type>(std::numeric_limits<@(field_cpp_type)>::max());
             const auto value = static_cast<value_type>(raw_value);
             if (min <= value && value <= max) {
+@[          if field_is_fixed_sequence]@
+                dst.@(field_name)[index] = static_cast<@(field_cpp_type)>(raw_value);
+@[          else]@
                 (void) dst.@(field_name).emplace_back(static_cast<@(field_cpp_type)>(raw_value));
+@[          end if]@
             } else {
                 status.record(
                     rosidl_protozero::decode_status::invalid_scalar_value,
@@ -211,7 +246,11 @@ namespace @(package_name)::@(namespace) {
                     static_cast<std::uint32_t>(start - src.data().size()));
             }
 @[      else]@
+@[          if field_is_fixed_sequence]@
+            dst.@(field_name)[index] = raw_value;
+@[          else]@
             (void) dst.@(field_name).emplace_back(raw_value);
+@[          end if]@
 @[      end if]@
             return true;
         };
@@ -222,6 +261,7 @@ namespace @(package_name)::@(namespace) {
 @[  for field in message.field]@
 @{      field_name = naming_convention.field(pkg_and_msg_name, field.name) }@
 @{      field_cpp_package, field_cpp_type, field_pbf_wire_type, field_pbf_type, field_pbf_getter, _, packed_pbf_getter, _ = deduce_cpp_type(field, proto_types) }@
+@{      field_is_fixed_sequence = is_fixed_sequence(field) }@
 @{      is_oneof = is_oneof_member(field, message) }@
 @{      flag_field = message.oneof_decl[field.oneof_index] if is_oneof else field }@
 @[      if is_packable(field)]@
@@ -239,10 +279,12 @@ namespace @(package_name)::@(namespace) {
                         dst.@(naming_convention.field_flag(pkg_and_msg_name, flag_field.name)) = true;
 @[          end if]@
                         const auto pi = src.@(packed_pbf_getter)();
+@[          if not field_is_fixed_sequence]@
                         const auto room = dst.@(field_name).size() < capacity_@(field_name)
                             ? capacity_@(field_name) - dst.@(field_name).size() : 0;
                         dst.@(field_name).reserve(
                             dst.@(field_name).size() + std::min<std::size_t>(pi.size(), room));
+@[          end if]@
                         for (auto it = pi.cbegin(); it != pi.cend(); ++it) {
                             if (!append_@(field_name)(*it)) {
                                 break;
@@ -255,8 +297,34 @@ namespace @(package_name)::@(namespace) {
 @[          if flag_field.name in field_flag_by_name[pkg_and_msg_name]]@
                         dst.@(naming_convention.field_flag(pkg_and_msg_name, flag_field.name)) = true;
 @[          end if]@
-                        if (dst.@(field_name).size() >=
-                            std::min<std::size_t>(options.max_elements, dst.@(field_name).max_size())) {
+@[          if field_is_fixed_sequence]@
+                        if (index_@(field_name) >= capacity_@(field_name)) {
+                            status.record(
+                                rosidl_protozero::decode_status::limit_exceeded,
+                                @(struct_name)::@(field_name),
+                                options.depth);
+                            src.skip();
+                            break;
+                        }
+                        const auto index = index_@(field_name)++;
+@[              if field.type == FieldDescriptorProto.Type.TYPE_MESSAGE]@
+@{                  pbf_package = deduce_cpp_type_name(field, proto_types)[0] }@
+                        dst.@(field_name)[index] = @(naming_convention.struct_type(*deduce_cpp_type_name(field, proto_types)))(alloc);
+                        const auto sub = src.@(field_pbf_getter)();
+                        status |= @(pbf_package)::@(namespace)::@(decode_decl_name)(
+                            sub, dst.@(field_name)[index], options.descend(), alloc);
+@[              elif field.type == FieldDescriptorProto.Type.TYPE_BYTES]@
+                        const auto data = src.@(field_pbf_getter)();
+                        dst.@(field_name)[index].data.assign(
+                            reinterpret_cast<std::uint8_t const *>(data.data()),
+                            reinterpret_cast<std::uint8_t const *>(data.data()) + data.size());
+@[              else]@
+@{                  assert field.type == FieldDescriptorProto.Type.TYPE_STRING }@
+                        const auto data = src.@(field_pbf_getter)();
+                        dst.@(field_name)[index].assign(data.data(), data.size());
+@[              end if]@
+@[          else]@
+                        if (dst.@(field_name).size() >= capacity_@(field_name)) {
                             status.record(
                                 rosidl_protozero::decode_status::limit_exceeded,
                                 @(struct_name)::@(field_name),
@@ -268,15 +336,8 @@ namespace @(package_name)::@(namespace) {
 @{              pbf_package = deduce_cpp_type_name(field, proto_types)[0] }@
                         (void) dst.@(field_name).emplace_back(alloc);
                         const auto sub = src.@(field_pbf_getter)();
-                        if (options.depth + 1U > options.max_depth) {
-                            status.record(
-                                rosidl_protozero::decode_status::limit_exceeded,
-                                @(struct_name)::@(field_name),
-                                options.depth);
-                        } else {
-                            status |= @(pbf_package)::@(namespace)::@(decode_decl_name)(
-                                sub, dst.@(field_name).back(), options.descend(), alloc);
-                        }
+                        status |= @(pbf_package)::@(namespace)::@(decode_decl_name)(
+                            sub, dst.@(field_name).back(), options.descend(), alloc);
 @[          elif field.type == FieldDescriptorProto.Type.TYPE_BYTES]@
                         const auto data = src.@(field_pbf_getter)();
                         (void) dst.@(field_name).emplace_back();
@@ -288,6 +349,7 @@ namespace @(package_name)::@(namespace) {
                         const auto data = src.@(field_pbf_getter)();
                         (void) dst.@(field_name).emplace_back();
                         dst.@(field_name).back().assign(data.data(), data.size());
+@[          end if]@
 @[          end if]@
                         break;
                     }
@@ -312,15 +374,8 @@ namespace @(package_name)::@(namespace) {
 @[          if field.type == FieldDescriptorProto.Type.TYPE_MESSAGE]@
 @{              pbf_package = deduce_cpp_type_name(field, proto_types)[0] }@
                         const auto sub = src.@(field_pbf_getter)();
-                        if (options.depth + 1U > options.max_depth) {
-                            status.record(
-                                rosidl_protozero::decode_status::limit_exceeded,
-                                @(struct_name)::@(field_name),
-                                options.depth);
-                        } else {
-                            status |= @(pbf_package)::@(namespace)::@(decode_decl_name)(
-                                sub, dst.@(field_name), options.descend(), alloc);
-                        }
+                        status |= @(pbf_package)::@(namespace)::@(decode_decl_name)(
+                            sub, dst.@(field_name), options.descend(), alloc);
 @[          elif field.type == FieldDescriptorProto.Type.TYPE_ENUM]@
                         const auto raw_value = src.@(field_pbf_getter)();
                         status |= @(field_cpp_package)::@(namespace)::@(validate_decl_name)(
@@ -416,6 +471,15 @@ namespace @(package_name)::@(namespace) {
                 options.depth,
                 static_cast<std::uint32_t>(start - src.data().size()));
         }
+@[  for field in filter(is_fixed_sequence, message.field)]@
+@{      field_name = naming_convention.field(pkg_and_msg_name, field.name) }@
+        if (index_@(field_name) < dst.@(field_name).size()) {
+            status.record(
+                rosidl_protozero::decode_status::insufficient_elements,
+                @(struct_name)::@(field_name),
+                options.depth);
+        }
+@[  end for]@
         return status;
     }
 

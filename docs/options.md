@@ -106,10 +106,12 @@ repeated int32 bounded_ints = 3 [(rosidl_protozero.rosidl_field) = {
 |---------------------------------------------|-----------------------------------------------------------------------------------------------|
 | `ROSIDL_SEQUENCE_DYNAMIC_SIZE` (0, default) | `sequence<T>`, a resizeable container with no bound                                           |
 | `ROSIDL_SEQUENCE_BOUNDED_SIZE` (2)          | `sequence<T, N>` with `N = sequence_capacity`; the C++ container reports `max_size() == N`    |
-| `ROSIDL_SEQUENCE_FIXED_SIZE` (1)            | rejected: it maps to `std::array`, which the generated encode/decode functions do not support |
+| `ROSIDL_SEQUENCE_FIXED_SIZE` (1)            | fixed array `T[N]`, with `N = sequence_capacity`; decoding requires exactly `N` elements |
 
-`sequence_capacity` is only read together with `BOUNDED_SIZE`, and has to be
-greater than zero; `BOUNDED_SIZE` without a capacity stops generation.
+`sequence_capacity` is required with `BOUNDED_SIZE` and `FIXED_SIZE`, and has
+to be greater than zero. `BOUNDED_SIZE` without a capacity stops generation.
+`FIXED_SIZE` decoding reports `insufficient_elements` for fewer values and
+`limit_exceeded` for excess values.
 
 ## `rosidl_enum`
 

@@ -550,15 +550,6 @@ def _translate_with_options(tmp_path, file_name, message_text):
     ('file_name', 'message_text', 'error'),
     (
             pytest.param(
-                'fixed.proto',
-                'message Fixed {\n'
-                '  repeated int32 values = 1 [(rosidl_protozero.rosidl_field).sequence_size ='
-                ' ROSIDL_SEQUENCE_FIXED_SIZE];\n'
-                '}\n',
-                'requests a fixed size sequence',
-                id='fixed_size_sequence',
-            ),
-            pytest.param(
                 'bounded.proto',
                 'message Bounded {\n'
                 '  repeated int32 values = 1 [(rosidl_protozero.rosidl_field).sequence_size ='
@@ -624,6 +615,54 @@ def test_invalid_option_is_rejected(tmp_path, file_name, message_text, error):
 
     assert result.returncode != 0
     assert error in result.stderr
+
+
+def test_fixed_size_sequence(tmp_path):
+    result = _translate_with_options(
+        tmp_path,
+        'fixed.proto',
+        'message Fixed {\n'
+        '  repeated int32 values = 1 [(rosidl_protozero.rosidl_field) = {\n'
+        '    sequence_size: ROSIDL_SEQUENCE_FIXED_SIZE\n'
+        '    sequence_capacity: 3\n'
+        '  }];\n'
+        '}\n',
+    )
+
+    assert result.returncode == 0, result.stderr
+    generated = (tmp_path / 'out' / 'msg' / 'Fixed.idl').read_text()
+    assert 'int32 values[3];' in generated
+
+
+def test_fixed_size_sequence_without_capacity_fails(tmp_path):
+    result = _translate_with_options(
+        tmp_path,
+        'fixed.proto',
+        'message Fixed {\n'
+        '  repeated int32 values = 1 '
+        '[(rosidl_protozero.rosidl_field).sequence_size ='
+        ' ROSIDL_SEQUENCE_FIXED_SIZE];\n'
+        '}\n',
+    )
+
+    assert result.returncode != 0
+    assert 'must have a sequence capacity greater than zero' in result.stderr
+
+
+def test_fixed_size_sequence_with_zero_capacity_fails(tmp_path):
+    result = _translate_with_options(
+        tmp_path,
+        'fixed.proto',
+        'message Fixed {\n'
+        '  repeated int32 values = 1 [(rosidl_protozero.rosidl_field) = {\n'
+        '    sequence_size: ROSIDL_SEQUENCE_FIXED_SIZE\n'
+        '    sequence_capacity: 0\n'
+        '  }];\n'
+        '}\n',
+    )
+
+    assert result.returncode != 0
+    assert 'must have a sequence capacity greater than zero' in result.stderr
 
 
 # The default enum message holds its value in a uint32, so a negative value has
