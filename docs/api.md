@@ -154,15 +154,19 @@ Both enums live in the header-only runtime,
 |------------------------|-------|---------------------------------------------------------------------------------|
 | `ok`                   | 0     | every field was decoded and every required field was present                    |
 | `unknown_fields`       | 1     | the payload carried at least one undeclared field; not an error                 |
-| `missing_required`     | 2     | a proto2 `required` field was absent                                            |
-| `invalid_enum_value`   | 4     | an enum field carried an undeclared value; the field keeps its zero value       |
-| `malformed_input`      | 8     | truncated payload, unknown wire type or impossible length; the scan stops there |
-| `invalid_scalar_value` | 16    | a value does not fit the IDL type selected for it                               |
-| `limit_exceeded`       | 32    | a `decode_options` bound was hit; the message is incomplete                    |
-| `invalid_wire_type`    | 64    | a declared tag used a wire type its `.proto` does not declare; the field is skipped |
+| `malformed_input`      | 2     | truncated payload, unknown wire type or impossible length; the scan stops there |
+| `invalid_wire_type`    | 4     | a declared tag used a wire type its `.proto` does not declare; the field is skipped |
+| `invalid_scalar_value` | 8     | a value does not fit the IDL type selected for it                               |
+| `invalid_enum_value`   | 16    | an enum field carried an undeclared value; the field keeps its zero value       |
+| `missing_required`     | 32    | a proto2 `required` field was absent                                            |
+| `max_depth_exceeded`   | 64    | nesting exceeded `decode_options::max_depth`                                   |
+| `max_bytes_exceeded`   | 128   | top-level payload exceeded `decode_options::max_bytes`                         |
+| `size_exceeded`        | 256   | a repeated field exceeded its configured or container size limit               |
+| `size_insufficient`    | 512   | a fixed-size sequence had fewer elements than declared                         |
 
-Both are structs with a private `std::uint8_t` bitmask and a `flags` enum holding
-the values above. The operations are members: `operator|` and `operator|=`
+`encode_status` uses a private `value_type` bitmask (`std::uint8_t`); `decode_status`
+uses `value_type` (`std::uint16_t`). Their `flags` enums hold the values above.
+The operations are members: `operator|` and `operator|=`
 (accepting another status or one `flags` value), `has(flag)`, `is_ok()`, `operator bool` (which returns `is_ok()`) and
 `to_string()`. A default-constructed status is `ok`, and a single flag can be
 returned directly, e.g. `return encode_status::missing_required;`. `to_string()`
@@ -206,8 +210,10 @@ then, so use `depth` to pick the schema level that owns the tag.
 | `max_bytes`    | 16 MiB     | payload size, checked only at level 0                                    |
 | `depth`        | 0          | current level, maintained by the decoder; leave it alone                 |
 
-Hitting a bound sets `limit_exceeded` and leaves the destination partially
-filled. A repeated field stops at `min(max_elements, container capacity)`:
+Hitting `max_depth` sets `max_depth_exceeded`; hitting `max_bytes` sets
+`max_bytes_exceeded`; hitting the repeated-field size bound sets `size_exceeded`.
+Each leaves the destination partially filled. A repeated field stops at
+`min(max_elements, container capacity)`:
 `std::vector` reports a very large `max_size()`, while a bounded ROS sequence
 reports its IDL capacity. At the bound the field stops growing and the rest of
 that field's elements are skipped; the scan then continues with the next field,

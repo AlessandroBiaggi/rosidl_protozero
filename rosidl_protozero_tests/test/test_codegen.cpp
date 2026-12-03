@@ -831,8 +831,26 @@ namespace {
         EXPECT_EQ(rosidl_protozero::decode_status{}.to_string(), "ok");
         EXPECT_EQ(
             rosidl_protozero::decode_status{
-                rosidl_protozero::decode_status::insufficient_elements}.to_string(),
-            "insufficient_elements");
+                rosidl_protozero::decode_status::size_insufficient}.to_string(),
+            "size_insufficient");
+        EXPECT_EQ(
+            rosidl_protozero::decode_status{
+                rosidl_protozero::decode_status::max_depth_exceeded}.to_string(),
+            "max_depth_exceeded");
+        EXPECT_EQ(
+            rosidl_protozero::decode_status{
+                rosidl_protozero::decode_status::max_bytes_exceeded}.to_string(),
+            "max_bytes_exceeded");
+        EXPECT_EQ(
+            rosidl_protozero::decode_status{
+                rosidl_protozero::decode_status::size_exceeded}.to_string(),
+            "size_exceeded");
+        rosidl_protozero::decode_status wide_status{};
+        wide_status.record(rosidl_protozero::decode_status::max_bytes_exceeded);
+        wide_status.record(rosidl_protozero::decode_status::size_insufficient);
+        std::ostringstream wide_text;
+        wide_text << wide_status;
+        EXPECT_EQ(wide_text.str(), "size_insufficient|max_bytes_exceeded");
 
         rosidl_protozero::encode_status encoded{};
         encoded.record(
@@ -852,9 +870,9 @@ namespace {
         options.max_depth = 0;
         auto const status = pbf::decode(reader, decoded, options, std::allocator<void>{});
 
-        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::limit_exceeded));
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::max_depth_exceeded));
         auto const failure = status.first();
-        EXPECT_EQ(failure.flag, rosidl_protozero::decode_status::limit_exceeded);
+        EXPECT_EQ(failure.flag, rosidl_protozero::decode_status::max_depth_exceeded);
         EXPECT_EQ(failure.field, 0u);
         EXPECT_EQ(failure.depth, 1u);
         // The rejected submessage is left alone, the message is incomplete.
@@ -871,7 +889,7 @@ namespace {
         options.max_elements = 2;
         auto const status = pbf::decode(reader, decoded, options, std::allocator<void>{});
 
-        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::limit_exceeded));
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::size_exceeded));
         EXPECT_EQ(status.first().field, msg::Collections::PACKED_NUMBERS_NUMBER);
         EXPECT_EQ(decoded.packed_numbers.size(), 2u);
     }
@@ -892,7 +910,7 @@ namespace {
         protozero::pbf_reader reader{bytes.data(), bytes.size()};
         auto const status = pbf::decode(reader, decoded);
 
-        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::limit_exceeded));
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::size_exceeded));
         EXPECT_EQ(status.first().field, msg::Options::BOUNDED_INTS_NUMBER);
         ASSERT_EQ(decoded.bounded_ints.size(), 4u);
         EXPECT_EQ(decoded.bounded_ints[0], 1);
@@ -913,7 +931,7 @@ namespace {
         protozero::pbf_reader reader{bytes.data(), bytes.size()};
         auto const status = pbf::decode(reader, decoded);
 
-        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::limit_exceeded));
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::size_exceeded));
         ASSERT_EQ(decoded.bounded_ints.size(), 4u);
         EXPECT_EQ(decoded.bounded_ints[3], 4);
         EXPECT_EQ(decoded.level.value, 1u);
@@ -936,7 +954,7 @@ namespace {
         options.max_elements = 2;
         auto const status = pbf::decode(reader, decoded, options, std::allocator<void>{});
 
-        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::limit_exceeded));
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::size_exceeded));
         ASSERT_EQ(decoded.bounded_ints.size(), 2u);
         EXPECT_EQ(decoded.level.value, 1u);
     }
@@ -959,7 +977,7 @@ namespace {
         auto const status = pbf::decode(reader, decoded, options, std::allocator<void>{});
 
         EXPECT_TRUE(status.has(rosidl_protozero::decode_status::invalid_enum_value));
-        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::limit_exceeded));
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::size_exceeded));
         ASSERT_EQ(decoded.colors.size(), 1u);
         EXPECT_EQ(decoded.colors[0].value, 0u);
     }
@@ -973,8 +991,8 @@ namespace {
         options.max_bytes = 1;
         auto const status = pbf::decode(reader, decoded, options, std::allocator<void>{});
 
-        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::limit_exceeded));
-        EXPECT_EQ(status.first().flag, rosidl_protozero::decode_status::limit_exceeded);
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::max_bytes_exceeded));
+        EXPECT_EQ(status.first().flag, rosidl_protozero::decode_status::max_bytes_exceeded);
         EXPECT_EQ(decoded.value, 0);
     }
 
@@ -1138,33 +1156,33 @@ namespace {
         EXPECT_EQ(decoded.values[1], 10);
     }
 
-    TEST(Codegen, FixedSequenceTooFewElementsReportsInsufficientElements) {
+    TEST(Codegen, FixedSequenceTooFewElementsReportsSizeInsufficient) {
         std::string bytes{
             static_cast<char>((1 << 3) | 2), 1, 7};
         msg::FixedNumbers decoded;
         protozero::pbf_reader reader{bytes.data(), bytes.size()};
         auto const status = pbf::decode(reader, decoded);
 
-        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::insufficient_elements));
-        EXPECT_EQ(status.first().flag, rosidl_protozero::decode_status::insufficient_elements);
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::size_insufficient));
+        EXPECT_EQ(status.first().flag, rosidl_protozero::decode_status::size_insufficient);
         EXPECT_EQ(status.first().field, msg::FixedNumbers::VALUES_NUMBER);
         EXPECT_EQ(decoded.values[0], 7);
     }
 
-    TEST(Codegen, FixedSequenceTooManyElementsReportsLimitExceeded) {
+    TEST(Codegen, FixedSequenceTooManyElementsReportsSizeExceeded) {
         std::string bytes{
             static_cast<char>((1 << 3) | 2), 3, 7, 8, 9};
         msg::FixedNumbers decoded;
         protozero::pbf_reader reader{bytes.data(), bytes.size()};
         auto const status = pbf::decode(reader, decoded);
 
-        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::limit_exceeded));
-        EXPECT_FALSE(status.has(rosidl_protozero::decode_status::insufficient_elements));
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::size_exceeded));
+        EXPECT_FALSE(status.has(rosidl_protozero::decode_status::size_insufficient));
         EXPECT_EQ(decoded.values[0], 7);
         EXPECT_EQ(decoded.values[1], 8);
     }
 
-    TEST(Codegen, FixedSequenceDecodeLimitReportsBothFailures) {
+    TEST(Codegen, FixedSequenceSizeLimitReportsBothFailures) {
         std::string bytes{
             static_cast<char>((1 << 3) | 2), 2, 7, 8};
         msg::FixedNumbers decoded;
@@ -1173,9 +1191,9 @@ namespace {
         options.max_elements = 1;
         auto const status = pbf::decode(reader, decoded, options, std::allocator<void>{});
 
-        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::limit_exceeded));
-        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::insufficient_elements));
-        EXPECT_EQ(status.first().flag, rosidl_protozero::decode_status::limit_exceeded);
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::size_exceeded));
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::size_insufficient));
+        EXPECT_EQ(status.first().flag, rosidl_protozero::decode_status::size_exceeded);
         EXPECT_EQ(decoded.values[0], 7);
     }
 

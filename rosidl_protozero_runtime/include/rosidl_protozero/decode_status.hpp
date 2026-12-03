@@ -28,33 +28,38 @@ namespace rosidl_protozero {
     /// exception: it aborts the scan, because the remaining bytes cannot be
     /// framed reliably.
     struct decode_status {
+        using value_type = std::uint16_t;
+
         /// The conditions a status can carry; `ok` is the absence of every flag.
-        enum flags : std::uint8_t {
+        enum flags : value_type {
             /// The payload carried at least one field the interface does not declare.
             /// This is not an error: it is what a newer writer looks like to an older
             /// reader, so `operator bool` still returns true.
             ok = 0,
             unknown_fields = 1 << 0,
-            /// A proto2 `required` field was absent from the payload.
-            missing_required = 1 << 1,
-            /// An enum field carried a value that the generated enum does not declare.
-            /// The field keeps its zero value.
-            invalid_enum_value = 1 << 2,
             /// The payload ended early, used an unknown wire type or declared an
             /// impossible length. Fields decoded before the failure are kept.
-            malformed_input = 1 << 3,
-            /// A numeric field carried a value that does not fit the IDL type selected
-            /// for it (for example a `uint64` larger than `uint32`).
-            invalid_scalar_value = 1 << 4,
-            /// A bound from `decode_options` was hit: nesting, elements or payload
-            /// size. The message is incomplete and the scan stops where it was.
-            limit_exceeded = 1 << 5,
+            malformed_input = 1 << 1,
             /// A declared tag arrived with a wire type other than the one its
             /// `.proto` declares, including the other packing form. The field is
             /// skipped and the scan continues.
-            invalid_wire_type = 1 << 6,
+            invalid_wire_type = 1 << 2,
+            /// A numeric field carried a value that does not fit the IDL type selected
+            /// for it (for example a `uint64` larger than `uint32`).
+            invalid_scalar_value = 1 << 3,
+            /// An enum field carried a value that the generated enum does not declare.
+            /// The field keeps its zero value.
+            invalid_enum_value = 1 << 4,
+            /// A proto2 `required` field was absent from the payload.
+            missing_required = 1 << 5,
+            /// The nesting level exceeded `decode_options::max_depth`.
+            max_depth_exceeded = 1 << 6,
+            /// The top-level payload exceeded `decode_options::max_bytes`.
+            max_bytes_exceeded = 1 << 7,
+            /// A container or field exceeded its configured or representable size.
+            size_exceeded = 1 << 8,
             /// A fixed-size sequence had fewer elements than its declared size.
-            insufficient_elements = 1 << 7,
+            size_insufficient = 1 << 9,
         };
 
         /// The first problem the decode ran into.
@@ -75,19 +80,19 @@ namespace rosidl_protozero {
 
         /// A status carrying exactly `flag`, so `return decode_status::ok;` works.
         constexpr decode_status(flags flag) noexcept
-        : raw_(static_cast<std::uint8_t>(flag)),
+        : raw_(static_cast<value_type>(flag)),
           first_(is_failure(flag) ? failure{flag, 0, 0, 0} : failure{}) {
         }
 
         /// True when `flag` is part of this status.
         constexpr bool has(flags flag) const noexcept {
-            return (raw_ & static_cast<std::uint8_t>(flag)) != 0;
+            return (raw_ & static_cast<value_type>(flag)) != 0;
         }
 
         /// True when the decoded message is usable, i.e. only `unknown_fields` may
         /// be set.
         constexpr bool is_ok() const noexcept {
-            return raw_ == 0 || raw_ == static_cast<std::uint8_t>(unknown_fields);
+            return raw_ == 0 || raw_ == static_cast<value_type>(unknown_fields);
         }
 
         constexpr operator bool() const noexcept {
@@ -112,7 +117,7 @@ namespace rosidl_protozero {
             std::uint32_t depth = 0,
             std::uint32_t offset = 0
         ) noexcept {
-            raw_ = static_cast<std::uint8_t>(raw_ | static_cast<std::uint8_t>(flag));
+            raw_ = static_cast<value_type>(raw_ | static_cast<value_type>(flag));
             if (is_failure(flag) && !is_failure(first_.flag)) {
                 first_ = failure{
                     flag,
@@ -136,7 +141,7 @@ namespace rosidl_protozero {
             if (is_failure(other.first_.flag) && !is_failure(first_.flag)) {
                 first_ = other.first_;
             }
-            raw_ = static_cast<std::uint8_t>(raw_ | other.raw_);
+            raw_ = static_cast<value_type>(raw_ | other.raw_);
             return *this;
         }
 
@@ -149,7 +154,7 @@ namespace rosidl_protozero {
         /// carries, "ok" when it carries none, or "multiple_errors" when
         /// several are set.
         constexpr std::string_view to_string() const noexcept {
-            if (raw_ != 0U && (raw_ & static_cast<std::uint8_t>(raw_ - 1U)) != 0U) {
+            if (raw_ != 0U && (raw_ & static_cast<value_type>(raw_ - 1U)) != 0U) {
                 return "multiple_errors";
             }
             return name_of(static_cast<flags>(raw_));
@@ -171,26 +176,30 @@ namespace rosidl_protozero {
                     return "ok";
                 case unknown_fields:
                     return "unknown_fields";
-                case missing_required:
-                    return "missing_required";
-                case invalid_enum_value:
-                    return "invalid_enum_value";
                 case malformed_input:
                     return "malformed_input";
-                case invalid_scalar_value:
-                    return "invalid_scalar_value";
-                case limit_exceeded:
-                    return "limit_exceeded";
                 case invalid_wire_type:
                     return "invalid_wire_type";
-                case insufficient_elements:
-                    return "insufficient_elements";
+                case invalid_scalar_value:
+                    return "invalid_scalar_value";
+                case invalid_enum_value:
+                    return "invalid_enum_value";
+                case missing_required:
+                    return "missing_required";
+                case max_depth_exceeded:
+                    return "max_depth_exceeded";
+                case max_bytes_exceeded:
+                    return "max_bytes_exceeded";
+                case size_exceeded:
+                    return "size_exceeded";
+                case size_insufficient:
+                    return "size_insufficient";
                 default:
                     return "unknown";
             }
         }
 
-        std::uint8_t raw_{};
+        value_type raw_{};
         failure first_{};
     };
 
@@ -217,7 +226,10 @@ namespace rosidl_protozero {
             put("ok");
         } else {
             bool written = false;
-            for (std::uint8_t bit = 1U; bit != 0U; bit = static_cast<std::uint8_t>(bit << 1U)) {
+            for (decode_status::value_type bit = 1U;
+                 bit != 0U;
+                 bit = static_cast<decode_status::value_type>(bit << 1U))
+            {
                 if ((status.raw_ & bit) == 0U) {
                     continue;
                 }

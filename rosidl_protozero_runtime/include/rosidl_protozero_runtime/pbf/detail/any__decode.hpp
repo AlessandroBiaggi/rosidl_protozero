@@ -36,11 +36,11 @@ namespace rosidl_protozero_runtime::pbf {
     ) noexcept {
         rosidl_protozero::decode_status status{};
         if (options.depth > options.max_depth) {
-            status.record(rosidl_protozero::decode_status::limit_exceeded, 0U, options.depth);
+            status.record(rosidl_protozero::decode_status::max_depth_exceeded, 0U, options.depth);
             return status;
         }
         if (options.depth == 0U && src.data().size() > options.max_bytes) {
-            status.record(rosidl_protozero::decode_status::limit_exceeded);
+            status.record(rosidl_protozero::decode_status::max_bytes_exceeded);
             return status;
         }
         const auto start = src.data().size();

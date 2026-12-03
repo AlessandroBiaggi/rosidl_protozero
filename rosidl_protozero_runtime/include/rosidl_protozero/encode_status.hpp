@@ -28,8 +28,10 @@ namespace rosidl_protozero {
     /// message is still written, so the buffer is readable but incomplete: check
     /// `operator bool` before publishing it.
     struct encode_status {
+        using value_type = std::uint8_t;
+
         /// The conditions a status can carry; `ok` is the absence of every flag.
-        enum flags : std::uint8_t {
+        enum flags : value_type {
             /// A proto2 `required` field had its presence flag cleared, so it was not
             /// written.
             ok = 0,
@@ -59,13 +61,13 @@ namespace rosidl_protozero {
 
         /// A status carrying exactly `flag`, so `return encode_status::ok;` works.
         constexpr encode_status(flags flag) noexcept
-        : raw_(static_cast<std::uint8_t>(flag)),
+        : raw_(static_cast<value_type>(flag)),
           first_(flag != ok ? failure{flag, 0} : failure{}) {
         }
 
         /// True when `flag` is part of this status.
         constexpr bool has(flags flag) const noexcept {
-            return (raw_ & static_cast<std::uint8_t>(flag)) != 0;
+            return (raw_ & static_cast<value_type>(flag)) != 0;
         }
 
         /// True when the whole message was written.
@@ -91,7 +93,7 @@ namespace rosidl_protozero {
 
         template<typename FieldT>
         constexpr void record(flags flag, FieldT field) noexcept {
-            raw_ = static_cast<std::uint8_t>(raw_ | static_cast<std::uint8_t>(flag));
+            raw_ = static_cast<value_type>(raw_ | static_cast<value_type>(flag));
             if (flag != ok && first_.flag == ok) {
                 first_ = failure{flag, static_cast<std::uint32_t>(field)};
             }
@@ -111,7 +113,7 @@ namespace rosidl_protozero {
             if (other.first_.flag != ok && first_.flag == ok) {
                 first_ = other.first_;
             }
-            raw_ = static_cast<std::uint8_t>(raw_ | other.raw_);
+            raw_ = static_cast<value_type>(raw_ | other.raw_);
             return *this;
         }
 
@@ -124,7 +126,7 @@ namespace rosidl_protozero {
         /// carries, "ok" when it carries none, or "multiple_errors" when
         /// several are set.
         constexpr std::string_view to_string() const noexcept {
-            if (raw_ != 0U && (raw_ & static_cast<std::uint8_t>(raw_ - 1U)) != 0U) {
+            if (raw_ != 0U && (raw_ & static_cast<value_type>(raw_ - 1U)) != 0U) {
                 return "multiple_errors";
             }
             return name_of(static_cast<flags>(raw_));
@@ -151,7 +153,7 @@ namespace rosidl_protozero {
             }
         }
 
-        std::uint8_t raw_{};
+        value_type raw_{};
         failure first_{};
     };
 
@@ -178,7 +180,10 @@ namespace rosidl_protozero {
             put("ok");
         } else {
             bool written = false;
-            for (std::uint8_t bit = 1U; bit != 0U; bit = static_cast<std::uint8_t>(bit << 1U)) {
+            for (encode_status::value_type bit = 1U;
+                 bit != 0U;
+                 bit = static_cast<encode_status::value_type>(bit << 1U))
+            {
                 if ((status.raw_ & bit) == 0U) {
                     continue;
                 }
