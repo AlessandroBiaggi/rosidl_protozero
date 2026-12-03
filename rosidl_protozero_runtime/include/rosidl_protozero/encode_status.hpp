@@ -32,9 +32,9 @@ namespace rosidl_protozero {
 
         /// The conditions a status can carry; `ok` is the absence of every flag.
         enum flags : value_type {
-            /// A proto2 `required` field had its presence flag cleared, so it was not
-            /// written.
             ok = 0,
+            /// Retained for source compatibility; generated encoders always write
+            /// proto2 `required` fields and do not produce this status.
             missing_required = 1 << 0,
             /// An enum field held a value that the generated enum does not declare.
             /// The field was not written.
