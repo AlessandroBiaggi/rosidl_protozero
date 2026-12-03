@@ -351,13 +351,6 @@ namespace @(package_name)::@(namespace) {
 @[      end if]@
             }
 @[  end for]@
-@[  for field in filter(is_required, message.field)]@
-            if (!src.@(naming_convention.field_flag(pkg_and_msg_name, field.name))) {
-                status.record(
-                    rosidl_protozero::encode_status::missing_required,
-                    @(struct_name)::@(naming_convention.field(pkg_and_msg_name, field.name)));
-            }
-@[  end for]@
 @[elif isinstance(message, EnumDescriptorProto)]@
 @{  enum_field_name = naming_convention.enum_field(pkg_and_msg_name) }@
 @{  _, field_cpp_type, _, field_pbf_type, _, field_pbf_adder, _, _ = deduce_cpp_type(message, proto_types) }@

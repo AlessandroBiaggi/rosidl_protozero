@@ -196,10 +196,11 @@ submessage positions and rollback, so the wrapper keeps the pair of primitives
 that can actually encode and decode an untagged varint.
 
 `encode()` reports rejected fields as a bitmask (see
-`rosidl_protozero/encode_status.hpp`): `missing_required`, `invalid_enum_value`,
-`invalid_scalar_value` and `writer_error`. A rejected field is left off the wire
-while the rest of the message is still written, so check the status before
-publishing the buffer.
+`rosidl_protozero/encode_status.hpp`): `invalid_enum_value`,
+`invalid_scalar_value` and `writer_error`. Required fields have no presence flag
+and are always written from their message value. A rejected field is left off
+the wire while the rest of the message is still written, so check the status
+before publishing the buffer.
 
 `decode()` reports what happened as a bitmask (see
 `rosidl_protozero/decode_status.hpp`): `unknown_fields` (a newer writer, not an
@@ -215,8 +216,9 @@ size; see [decode limits](docs/api.md#decode-limits).
 `decode()` merges into the destination the way protobuf specifies: scalars take
 the later value, a singular message field is merged recursively, repeated
 fields append, and fields the payload omits keep what they held. Call
-`pbf::clear(value)` first when you want a clean read; it resets presence flags,
-repeated fields, oneof discriminators and replaces each oneof's message member.
+`pbf::clear(value)` first when you want a clean read; it resets optional
+presence flags, repeated fields, oneof discriminators and replaces each one's
+message member.
 
 ## Supported protobuf subset
 
@@ -229,7 +231,7 @@ repeated fields, oneof discriminators and replaces each oneof's message member.
 | nested messages                 | flattened message names                                                                                    |
 | repeated scalars/enums          | proto3 packs by default; proto2 follows `[packed]`; decode accepts both forms                              |
 | repeated strings/bytes/messages | `sequence<...>`                                                                                            |
-| proto2 `required`               | presence flag, checked by `encode()` and `decode()`                                                        |
+| proto2 `required`               | no presence flag; required on decode, always written on encode                                            |
 | proto2 and proto3 `optional`    | `boolean has_x`, so explicit zero values survive                                                           |
 | `oneof`                         | a `uint32` discriminator plus one member field per alternative                                             |
 | maps                            | `sequence<...Entry>`, ordered, duplicates preserved                                                        |
@@ -278,7 +280,7 @@ given on the command line.
 - ROS IDL enums are closed, so an unknown enum value is reported as
   `invalid_enum_value` on decode and keeps the zero value, while `encode()`
   reports the same `invalid_enum_value` and leaves that field off the wire;
-- presence is tracked for proto2 `required` and `optional`, proto3 `optional` and
+- presence is tracked for proto2 `optional`, proto3 `optional` and
   `(rosidl_protozero.rosidl_field).optional` fields; a message field without a
   presence flag is always written;
 - `google.protobuf.Timestamp`/`Duration` store int64 seconds, while the ROS

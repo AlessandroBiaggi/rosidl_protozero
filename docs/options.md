@@ -77,17 +77,18 @@ Presence is decided per field kind:
 
 | field                    | flag                         |
 |--------------------------|------------------------------|
-| proto2 `required`        | always                       |
+| proto2 `required`        | never; decode checks presence |
 | proto2 `optional`        | always                       |
 | proto3 `optional`        | always                       |
 | member of a real `oneof` | never                        |
 | repeated                 | none by default              |
 | anything else singular   | only with `.optional = true` |
 
-For proto2 `required` fields, explicit `(rosidl_field).optional` settings do not
-change presence or requiredness; the adapter warns, and the proto declaration
-wins. For proto2 `optional` fields, proto2 presence wins over
-`.optional = false` without a warning.
+Proto2 `required` fields remain required on decode, but have no generated
+presence flag and are always written by `encode()`. Explicit
+`(rosidl_field).optional` settings do not change this; the adapter warns, and
+the proto declaration wins. For proto2 `optional` fields, proto2 presence wins
+over `.optional = false` without a warning.
 
 An enum wrapper has no flag: `rosidl_enum.optional` has no effect.
 
