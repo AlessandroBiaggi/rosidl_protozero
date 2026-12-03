@@ -32,10 +32,10 @@ namespace rosidl_protozero {
 
         /// The conditions a status can carry; `ok` is the absence of every flag.
         enum flags : value_type {
+            ok = 0,
             /// The payload carried at least one field the interface does not declare.
             /// This is not an error: it is what a newer writer looks like to an older
             /// reader, so `operator bool` still returns true.
-            ok = 0,
             unknown_fields = 1 << 0,
             /// The payload ended early, used an unknown wire type or declared an
             /// impossible length. Fields decoded before the failure are kept.
