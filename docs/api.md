@@ -84,7 +84,7 @@ void clear(pkg::msg::Robot_<AllocatorT> & dst) noexcept;
 - `options` bounds the scan; see [decode limits](#decode-limits). The overload
   without it uses the defaults, which is what a trusted producer can call.
 - Neither function throws: failures come back in the status.
-- `clear()` resets the state a merge would keep: every presence flag, every
+- `clear()` resets the state a merge would keep: every optional presence flag, every
   repeated field and each oneof discriminator, which goes back to zero. A
   message-valued oneof member is replaced by a default-constructed value;
   other scalar values stay as they are, so call it only when you mean to
@@ -143,7 +143,7 @@ Both enums live in the header-only runtime,
 | flag                   | value | meaning                                                                                   |
 |------------------------|-------|-------------------------------------------------------------------------------------------|
 | `ok`                   | 0     | every field was written                                                                   |
-| `missing_required`     | 1     | a proto2 `required` field had its presence flag cleared, so it was left out               |
+| `missing_required`     | 1     | reserved for compatibility; generated encoders always write proto2 `required` fields     |
 | `invalid_enum_value`   | 2     | an enum field holds a value the proto does not declare; that field was left out           |
 | `invalid_scalar_value` | 4     | a value does not fit the IDL type selected for it; that field was left out                |
 | `writer_error`         | 8     | an exception escaped, for example a buffer that could not grow; the message is incomplete |
@@ -225,9 +225,12 @@ it happened at.
 ## Wire behaviour
 
 - The encoder writes every field unless presence is tracked for it (proto2
-  `required` or `optional`, proto3 `optional` or `rosidl_field.optional`); a
+  `optional`, proto3 `optional` or `rosidl_field.optional`); a
   message-valued field is written even when it holds its zero value if it has no
   presence flag.
+- Proto2 `required` fields have no message presence flag: `encode()` always
+  writes their current value, while `decode()` reports `missing_required` when
+  the field is absent from that payload.
 - A rejected field is left off the wire while the rest of the message is
   written, so check `encode_status` before publishing the buffer.
 - `decode()` merges into the destination the way protobuf specifies: scalars
@@ -273,7 +276,7 @@ it happened at.
 | `message`                           | the flattened `msg::Nested`                                                                                    |
 | `map<K, V>`                         | `std::vector<msg::MapsByNameEntry>`, ordered, duplicates preserved                                             |
 | `oneof x { ... }`                   | a discriminator `x` plus one field per member; the constants are `<ONEOF>__ONEOF__<MEMBER>` on `msg::<Struct>` |
-| proto2 `required` / `optional`, proto3 `optional` | `bool has_<field>` next to the value                                                   |
+| proto2 `optional`, proto3 `optional`              | `bool has_<field>` next to the value                                                   |
 
 Every field also gets a `<FIELD>_NUMBER` constant on `msg::<Struct>`, which is
 what the tag enumerators are initialised from. It is a `uint32` constant,

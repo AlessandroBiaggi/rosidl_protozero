@@ -113,18 +113,18 @@ def has_field_flag(
             return False
 
         if (
+                field.HasField('label')
+                and
+                field.label == FieldDescriptorProto.Label.LABEL_REQUIRED
+        ):
+            return False
+
+        if (
                 syntax == 'proto2'
                 and
                 field.HasField('label')
                 and
                 field.label == FieldDescriptorProto.Label.LABEL_OPTIONAL
-        ):
-            return True
-
-        if (
-                field.HasField('label')
-                and
-                field.label == FieldDescriptorProto.Label.LABEL_REQUIRED
         ):
             return True
 

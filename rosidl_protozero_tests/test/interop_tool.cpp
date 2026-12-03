@@ -163,7 +163,6 @@ namespace {
     void print_legacy(msg::Legacy const &value) {
         std::printf("required_value=%d\n", static_cast<int>(value.required_value));
         std::printf("optional_value=%d\n", static_cast<int>(value.optional_value));
-        std::printf("has_required_value=%d\n", value.has_required_value ? 1 : 0);
         print_int_list("unpacked_numbers", value.unpacked_numbers);
         print_int_list("packed_numbers", value.packed_numbers);
     }

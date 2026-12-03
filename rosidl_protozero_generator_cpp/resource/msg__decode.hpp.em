@@ -180,6 +180,10 @@ namespace @(package_name)::@(namespace) {
             return status;
         }
         const auto start = src.data().size();
+@[  for field in filter(is_required, message.field)]@
+@{      field_name = naming_convention.field(pkg_and_msg_name, field.name) }@
+        bool has_required_@(field_name) = false;
+@[  end for]@
 @[  for field in filter(is_repeated, message.field)]@
 @{      field_name = naming_convention.field(pkg_and_msg_name, field.name) }@
         const auto capacity_@(field_name) = std::min<std::size_t>(
@@ -347,7 +351,9 @@ namespace @(package_name)::@(namespace) {
                     }
 @[      else]@
                     case protozero::tag_and_type(@(struct_name)::@(field_name), protozero::pbf_wire_type::@(field_pbf_wire_type)): {
-@[          if flag_field.name in field_flag_by_name[pkg_and_msg_name]]@
+@[          if is_required(field)]@
+                        has_required_@(field_name) = true;
+@[          elif flag_field.name in field_flag_by_name[pkg_and_msg_name]]@
                         dst.@(naming_convention.field_flag(pkg_and_msg_name, flag_field.name)) = true;
 @[          end if]@
 @[          if is_oneof]@
@@ -440,7 +446,8 @@ namespace @(package_name)::@(namespace) {
                 }
             }
 @[  for field in filter(is_required, message.field)]@
-            if (!dst.@(naming_convention.field_flag(pkg_and_msg_name, field.name))) {
+@{      field_name = naming_convention.field(pkg_and_msg_name, field.name) }@
+            if (!has_required_@(field_name)) {
                 status.record(
                     rosidl_protozero::decode_status::missing_required,
                     @(struct_name)::@(naming_convention.field(pkg_and_msg_name, field.name)),

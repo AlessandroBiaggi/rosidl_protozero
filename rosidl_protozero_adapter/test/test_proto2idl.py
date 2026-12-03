@@ -103,8 +103,8 @@ def test_proto2_optional_fields_get_presence_flags(tmp_path):
     assert result.returncode == 0, result.stderr
 
     idl = (output_path / 'msg' / 'Legacy.idl').read_text()
-    assert 'boolean has_required_value;' in idl
-    assert 'boolean has_required_false;' in idl
+    assert 'boolean has_required_value;' not in idl
+    assert 'boolean has_required_false;' not in idl
     assert 'boolean has_value;' in idl
     assert 'boolean has_label;' in idl
     assert "Warning: proto2 required field 'Legacy.required_value'" in result.stderr
@@ -790,7 +790,7 @@ def test_field_name_collision_is_rejected(tmp_path):
         tmp_path, result, 'Generated struct members', "'foo_bar'")
 
 
-def test_presence_flag_collision_is_rejected(tmp_path):
+def test_required_field_does_not_collide_with_optional_flag(tmp_path):
     result = _translate_proto_text(
         tmp_path,
         'presence.proto',
@@ -802,8 +802,7 @@ def test_presence_flag_collision_is_rejected(tmp_path):
         '}\n',
     )
 
-    _assert_name_rejection(
-        tmp_path, result, 'Generated struct members', "'has_x'")
+    assert result.returncode == 0, result.stderr
 
 
 def test_enum_constant_collision_is_rejected(tmp_path):

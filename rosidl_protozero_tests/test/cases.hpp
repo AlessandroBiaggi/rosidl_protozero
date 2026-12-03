@@ -188,7 +188,6 @@ namespace cases {
 
     inline msg::Legacy make_legacy() {
         msg::Legacy value;
-        value.has_required_value = true;
         value.required_value = kRequiredValue;
         value.optional_value = kOptionalValue;
         value.has_optional_value = true;

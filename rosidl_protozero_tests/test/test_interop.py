@@ -498,6 +498,5 @@ def test_decode_legacy_accepts_protobuf(protos):
     fields = _fields(result.stdout)
     assert int(fields['required_value']) == 21
     assert int(fields['optional_value']) == 22
-    assert fields['has_required_value'] == '1'
     assert fields['unpacked_numbers'] == '3,-4'
     assert fields['packed_numbers'] == '5,-6'

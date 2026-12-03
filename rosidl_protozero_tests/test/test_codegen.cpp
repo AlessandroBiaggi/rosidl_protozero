@@ -177,7 +177,7 @@ namespace {
         EXPECT_EQ(decoded.nested_value.extras[1], 2);
     }
 
-    TEST(Codegen, MergeKeepsExistingPresenceAndRequiredField) {
+    TEST(Codegen, RequiredFieldMustAppearInEachPayload) {
         std::string empty;
 
         msg::Presence presence;
@@ -189,11 +189,10 @@ namespace {
         EXPECT_EQ(presence.count, 42);
 
         msg::Legacy legacy;
-        legacy.has_required_value = true;
         legacy.required_value = cases::kRequiredValue;
         protozero::pbf_reader legacy_reader{empty.data(), empty.size()};
         auto const status = pbf::decode(legacy_reader, legacy);
-        EXPECT_FALSE(status.has(rosidl_protozero::decode_status::missing_required));
+        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::missing_required));
     }
 
     TEST(Codegen, ClearResetsPresenceAndRepeatedFields) {
@@ -248,7 +247,6 @@ namespace {
         protozero::pbf_reader reader{buffer.data(), buffer.size()};
         ASSERT_TRUE(pbf::decode(reader, decoded));
 
-        EXPECT_TRUE(decoded.has_required_value);
         EXPECT_EQ(decoded.required_value, cases::kRequiredValue);
         EXPECT_TRUE(decoded.has_optional_value);
         EXPECT_EQ(decoded.optional_value, cases::kOptionalValue);
@@ -265,7 +263,6 @@ namespace {
 
     TEST(Codegen, Proto2OptionalPreservesAbsentAndExplicitDefault) {
         msg::Legacy absent;
-        absent.has_required_value = true;
         absent.required_value = cases::kRequiredValue;
         absent.optional_value = 42;
         const auto absent_buffer = encode<msg::Legacy, pbf::Legacy>(absent);
@@ -290,14 +287,12 @@ namespace {
 
     TEST(Codegen, Proto2OptionalPresenceMergesAcrossDecodes) {
         msg::Legacy present;
-        present.has_required_value = true;
         present.required_value = cases::kRequiredValue;
         present.has_optional_value = true;
         present.optional_value = 42;
         const auto present_buffer = encode<msg::Legacy, pbf::Legacy>(present);
 
         msg::Legacy absent;
-        absent.has_required_value = true;
         absent.required_value = cases::kRequiredValue;
         const auto absent_buffer = encode<msg::Legacy, pbf::Legacy>(absent);
 
@@ -320,7 +315,6 @@ namespace {
 
         EXPECT_TRUE(status.has(rosidl_protozero::decode_status::missing_required));
         EXPECT_FALSE(status.has(rosidl_protozero::decode_status::malformed_input));
-        EXPECT_FALSE(decoded.has_required_value);
         EXPECT_EQ(decoded.required_value, 0);
     }
 
@@ -430,23 +424,20 @@ namespace {
         EXPECT_EQ(decoded.color.value, 0u);
     }
 
-    TEST(Codegen, ScalarFieldIsNotWrittenWhenFlagIsClear) {
+    TEST(Codegen, RequiredIsWrittenWhenOptionalFlagIsClear) {
         msg::Legacy value;
         value.optional_value = cases::kOptionalValue;
         value.has_optional_value = false;
-        // has_required_value stays false, so the encoder must skip the field.
-
         std::string buffer;
         protozero::basic_pbf_builder<std::string, pbf::Legacy> builder{buffer};
         auto const encoded = pbf::encode(value, builder);
-        // A skipped required field is reported; the rest of the message is written.
-        EXPECT_TRUE(encoded.has(rosidl_protozero::encode_status::missing_required));
+        EXPECT_FALSE(encoded.has(rosidl_protozero::encode_status::missing_required));
 
         msg::Legacy decoded;
         protozero::pbf_reader reader{buffer.data(), buffer.size()};
         auto const status = pbf::decode(reader, decoded);
-        EXPECT_TRUE(status.has(rosidl_protozero::decode_status::missing_required));
-        EXPECT_FALSE(decoded.has_required_value);
+        EXPECT_FALSE(status.has(rosidl_protozero::decode_status::missing_required));
+        EXPECT_EQ(decoded.required_value, 0);
         EXPECT_FALSE(decoded.has_optional_value);
         EXPECT_EQ(decoded.optional_value, 0);
     }
