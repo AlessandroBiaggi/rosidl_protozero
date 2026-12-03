@@ -22,7 +22,8 @@ completeness or release practice.
 - **Release mechanics.** No tags, no `CHANGELOG`, no stated version policy.
 - **Python codecs.** Only C++ has `encode()`/`decode()`; Python users get the
   ROS message and nothing else.
-- **Services.** Add support for generating service request and response types.
+- **Streaming services.** Protobuf client- and server-streaming RPCs are
+  rejected; map them to ROS 2 actions or another streaming interface.
 - **Proto2 field defaults.** Support `[default = ...]` instead of rejecting
   proto2 fields that declare them. The adapter currently rejects these defaults.
 - **Benchmarks.** No numbers for encode/decode throughput or allocation

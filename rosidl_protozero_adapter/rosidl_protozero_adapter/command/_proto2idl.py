@@ -83,6 +83,9 @@ class TranslateProto2Idl(TranslateCommandExtension):
             translated_interface_files = []
             for _parts, _name, output_file, stamped_output_file in translated:
                 for interface_file in (output_file, stamped_output_file):
+                    if interface_file is None:
+                        # Service IDLs have no stamped wrapper.
+                        continue
                     relative_path = interface_file.relative_to(output_path)
                     translated_interface_files.append(
                         f'{output_path}:{relative_path.as_posix()}')

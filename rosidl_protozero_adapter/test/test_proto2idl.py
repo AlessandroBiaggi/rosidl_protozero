@@ -399,11 +399,84 @@ def _translate_proto_text(tmp_path, file_name, content):
     )
 
 
+def test_service_generates_ros_srv_idl(tmp_path):
+    proto = (
+        'syntax = "proto3";\n'
+        'package example;\n'
+        '\n'
+        'message PingRequest {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+        '\n'
+        'message PingResponse {\n'
+        '  string result = 1;\n'
+        '}\n'
+        '\n'
+        'service Api {\n'
+        '  rpc Ping (PingRequest) returns (PingResponse);\n'
+        '}\n'
+    )
+    result = _translate_proto_text(
+        tmp_path,
+        'service.proto',
+        proto,
+    )
+
+    assert result.returncode == 0, result.stderr
+    generated = (tmp_path / 'out' / 'srv' / 'ExampleApiPing.idl').read_text()
+    assert 'module test_pkg' in generated
+    assert 'module srv' in generated
+    assert 'struct ExampleApiPing_Request' in generated
+    assert 'int32 value;' in generated
+    assert 'struct ExampleApiPing_Response' in generated
+    assert 'string result;' in generated
+
+    from rosidl_parser.definition import IdlLocator, Service
+    from rosidl_parser.parser import parse_idl_file
+
+    idl_file = tmp_path / 'out' / 'srv' / 'ExampleApiPing.idl'
+    parsed = parse_idl_file(IdlLocator(idl_file.parent, idl_file.name))
+    services = parsed.content.get_elements_of_type(Service)
+    assert len(services) == 1
+    assert services[0].namespaced_type.name == 'ExampleApiPing'
+    assert len(services[0].request_message.structure.members) == 1
+    assert len(services[0].response_message.structure.members) == 1
+
+    arguments_file = tmp_path / 'service_arguments.json'
+    main_output_dir = tmp_path / 'main_out'
+    arguments_file.write_text(json.dumps({
+        'package_name': 'test_pkg',
+        'interface_tuples': [f'{tmp_path}:service.proto'],
+        'include_dir_tuples': [f'{tmp_path}:.'],
+        'output_dir': str(main_output_dir),
+        'template_dir': str(pathlib.Path(__file__).parents[1] / 'resource'),
+    }))
+    main_result = _run_python(
+        'import sys\n'
+        'from rosidl_protozero_adapter._main import main\n'
+        'sys.exit(main([\n'
+        '    "--arguments-file", sys.argv[1],\n'
+        '    "--idl-output-file", sys.argv[2],\n'
+        '    "--pkt-output-file", sys.argv[3],\n'
+        '    "--pb-output-file", sys.argv[4],\n'
+        ']))\n',
+        arguments_file,
+        tmp_path / 'service.idls',
+        tmp_path / 'service.pkts',
+        tmp_path / 'main.pb',
+    )
+    assert main_result.returncode == 0, main_result.stderr
+    assert (
+        f'{main_output_dir}:srv/ExampleApiPing.idl'
+        in (tmp_path / 'service.idls').read_text().splitlines()
+    )
+
+
 @pytest.mark.parametrize(
     ('file_name', 'content', 'error'),
     (
         pytest.param(
-            'service.proto',
+            'streaming_service.proto',
             'syntax = "proto3";\n'
             '\n'
             'message Ping {\n'
@@ -411,10 +484,10 @@ def _translate_proto_text(tmp_path, file_name, content):
             '}\n'
             '\n'
             'service Api {\n'
-            '  rpc Send (Ping) returns (Ping);\n'
+            '  rpc Send (stream Ping) returns (Ping);\n'
             '}\n',
-            "service 'Api' is not translated",
-            id='service',
+            "streaming method 'Api.Send' is not supported",
+            id='streaming_service',
         ),
         pytest.param(
             'file_extend.proto',
@@ -495,8 +568,7 @@ def test_unsupported_construct_is_rejected(tmp_path, file_name, content, error):
     assert error in result.stderr
 
 
-# The checks run in order and stop at the first offending construct, so a file
-# with several of them reports the first one rather than a list.
+# The checks run in order and stop at the first unsupported construct.
 def test_only_the_first_unsupported_construct_is_reported(tmp_path):
     result = _translate_proto_text(
         tmp_path,
@@ -515,8 +587,7 @@ def test_only_the_first_unsupported_construct_is_reported(tmp_path):
     )
 
     assert result.returncode != 0
-    assert "service 'Api' is not translated" in result.stderr
-    assert 'group field' not in result.stderr
+    assert 'group field' in result.stderr
 
 
 def _translate_with_options(tmp_path, file_name, message_text):

@@ -34,6 +34,7 @@ if (BUILD_TESTING)
             "proto/options.proto"
             "proto/packaged.proto"
             "proto/presence.proto"
+            "proto/services.proto"
             "proto/uses_dep.proto"
             INCLUDE_DIR_TUPLES "proto"
             DEPENDENCIES rosidl_protozero_tests_dep

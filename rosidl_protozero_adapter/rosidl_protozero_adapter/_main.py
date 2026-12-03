@@ -140,7 +140,7 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
             include_pb_tuples.append((dependency_package, dependency_share / relative_path))
 
     try:
-        paths_names_and_idl_files = _translate_with_pb_files(
+        paths_names_and_idl_files, service_idl_files = _translate_with_pb_files(
             package_name=arguments['package_name'],
             input_tuples=interface_tuples,
             output_dir=arguments['output_dir'],
@@ -150,6 +150,14 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
             include_tuples=include_pb_tuples,
             message_tuples=arguments.get('message_tuples', None),
         )
+        for _proto_pkg_name, _service_name, service_idl_file in service_idl_files:
+            idl_tuples.append((
+                None,
+                None,
+                service_idl_file.relative_to(output_dir),
+                None,
+                False,
+            ))
         for (
                 _proto_path,
                 pb_file,
@@ -187,10 +195,11 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
                     is_map_entry,
             ) in idl_tuples:
                 f.write(f"{output_dir}:{interface_relpath}\n".replace(os.sep, '/'))
-                f.write(f"{output_dir}:{stamped_interface_relpath}\n".replace(os.sep, '/'))
+                if stamped_interface_relpath is not None:
+                    f.write(f"{output_dir}:{stamped_interface_relpath}\n".replace(os.sep, '/'))
 
                 # Map entries need ROS IDLs, but are not protobuf messages.
-                if not is_map_entry:
+                if pb_relpath is not None and not is_map_entry:
                     g.write(
                         (
                             f"{pb_relpath}:{message_name}:"

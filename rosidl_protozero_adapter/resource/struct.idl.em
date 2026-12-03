@@ -22,6 +22,7 @@
 @#  - message (DescriptorProto or EnumDescriptorProto): the descriptor to
 @#    generate the struct for
 @#  - naming_convention (IdlNamingConvention): file and identifier names
+@#  - idl_struct_name (string, optional): override the generated IDL struct name
 @#  - proto_types (dict): generated ROS package, namespace and struct for
 @#    each protobuf type name
 @#######################################################################
@@ -40,7 +41,7 @@ from rosidl_protozero_adapter.utils import \
 
 from rosidl_protozero.options_pb2 import rosidl_field
 
-struct_name = naming_convention.struct(pkg_and_msg_name)
+struct_name = idl_struct_name if 'idl_struct_name' in locals() else naming_convention.struct(pkg_and_msg_name)
 }@
 struct @(struct_name) {
 @[if isinstance(message, DescriptorProto)]@
@@ -63,6 +64,7 @@ for field in itertools.chain(message.oneof_decl, message.field):
 @TEMPLATE(
     'struct__field.idl.em',
     field=field,
+    message=message,
 )
 @[          end for]@
 @[      end for]@
@@ -74,6 +76,7 @@ for field in itertools.chain(message.oneof_decl, message.field):
 @TEMPLATE(
     'struct__field.idl.em',
     field=field,
+    message=message,
 )
 @[      end for]@
 @[  else]@

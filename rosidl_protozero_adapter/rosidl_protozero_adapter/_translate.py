@@ -89,12 +89,15 @@ def _check_message_supported(proto_file, message, parent_names):
 def _check_file_supported(fdesc):
     if fdesc.extension:
         raise _unsupported_construct(fdesc.name, "'extend' at file scope is not translated")
-    if fdesc.service:
-        raise _unsupported_construct(
-            fdesc.name, f"service '{fdesc.service[0].name}' is not translated")
-
     for message in fdesc.message_type:
         _check_message_supported(fdesc.name, message, ())
+
+    for service in fdesc.service:
+        for method in service.method:
+            if method.client_streaming or method.server_streaming:
+                raise _unsupported_construct(
+                    fdesc.name,
+                    f"streaming method '{service.name}.{method.name}' is not supported")
 
 
 def translate(
@@ -107,7 +110,22 @@ def translate(
         include_dir_tuples: Iterable[Tuple[pathlib.Path, pathlib.Path]],
         include_tuples: Iterable[Tuple[str, pathlib.Path]] = (),
         message_tuples: Iterable[str] = None,
-) -> Iterable[Tuple[Tuple[pathlib.Path, ...], Tuple[str, ...], pathlib.Path, pathlib.Path]]:
+) -> Iterable[Tuple[
+        Tuple[pathlib.Path, ...],
+        Tuple[str, ...],
+        pathlib.Path,
+        pathlib.Path | None,
+]]:
+    message_outputs, service_outputs = _translate_with_pb_files(
+        package_name=package_name,
+        input_tuples=input_tuples,
+        output_dir=output_dir,
+        output_file=output_file,
+        template_dir=template_dir,
+        include_dir_tuples=include_dir_tuples,
+        include_tuples=include_tuples,
+        message_tuples=message_tuples,
+    )
     return [
         (path_parts, message_name, interface_file, stamped_interface_file)
         for (
@@ -118,16 +136,10 @@ def translate(
                 stamped_interface_file,
                 _is_map_entry,
         )
-        in _translate_with_pb_files(
-            package_name=package_name,
-            input_tuples=input_tuples,
-            output_dir=output_dir,
-            output_file=output_file,
-            template_dir=template_dir,
-            include_dir_tuples=include_dir_tuples,
-            include_tuples=include_tuples,
-            message_tuples=message_tuples,
-        )
+        in message_outputs
+    ] + [
+        (proto_pkg_name, (service_name,), service_file, None)
+        for proto_pkg_name, service_name, service_file in service_outputs
     ]
 
 
@@ -407,4 +419,74 @@ def _translate_with_pb_files(
                 isinstance(message, descriptor_pb2.DescriptorProto) and message.options.map_entry,
             ))
 
-    return output_paths_names_and_files
+    service_output_files = []
+    generated_service_names = set()
+    for fdesc in all_fdescs.values():
+        if fdesc.name.startswith('google/protobuf/'):
+            continue
+
+        proto_pkg_name = tuple(fdesc.package.split('.')) if fdesc.package else ()
+        for service in fdesc.service:
+            for method in service.method:
+                request_name = tuple(method.input_type.lstrip('.').split('.'))
+                response_name = tuple(method.output_type.lstrip('.').split('.'))
+                if request_name not in all_message_descriptors:
+                    raise RuntimeError(
+                        f"Unknown request message '{method.input_type}' "
+                        f"for service '{service.name}.{method.name}'")
+                if response_name not in all_message_descriptors:
+                    raise RuntimeError(
+                        f"Unknown response message '{method.output_type}' "
+                        f"for service '{service.name}.{method.name}'")
+
+                service_struct_name = naming_convention.struct(
+                    (*proto_pkg_name, service.name, method.name))
+                if service_struct_name in generated_service_names:
+                    raise RuntimeError(
+                        f"Duplicate generated service name '{service_struct_name}'")
+                generated_service_names.add(service_struct_name)
+
+                request = all_message_descriptors[request_name]
+                response = all_message_descriptors[response_name]
+                included_messages = set()
+                for message in (request, response):
+                    for field in message.field:
+                        if field.type in (
+                                descriptor.FieldDescriptor.TYPE_MESSAGE,
+                                descriptor.FieldDescriptor.TYPE_ENUM):
+                            check_well_known_type_supported(field.type_name)
+                            _, *field_name = field.type_name.split('.')
+                            field_name = tuple(field_name)
+                            if field_name not in proto_types:
+                                raise RuntimeError(
+                                    f"Unknown message '{field.type_name}'")
+                            included_messages.add(
+                                f"{'/'.join(proto_types[field_name])}.idl")
+                        elif field.type == descriptor.FieldDescriptor.TYPE_BYTES:
+                            included_messages.add(
+                                'rosidl_protozero_runtime/msg/Bytes.idl')
+
+                service_output_file = (
+                    output_dir / 'srv' / service_struct_name).with_suffix('.idl')
+                service_output_file = service_output_file.resolve().absolute()
+                try:
+                    template_ctx.expand_template(
+                        template_name='srv.idl.em',
+                        output_file=service_output_file,
+                        locals={
+                            'service_struct_name': service_struct_name,
+                            'request_name': request_name,
+                            'response_name': response_name,
+                            'request': request,
+                            'response': response,
+                            'included_messages': sorted(included_messages),
+                            'field_flag_by_name': field_flag_by_name,
+                        },
+                    )
+                except Exception as e:
+                    raise RuntimeError(
+                        f"Error processing service {service.name}.{method.name}: {e}") from e
+                service_output_files.append(
+                    (proto_pkg_name, service_struct_name, service_output_file))
+
+    return output_paths_names_and_files, service_output_files

@@ -90,6 +90,19 @@ void clear(pkg::msg::Robot_<AllocatorT> & dst) noexcept;
   other scalar values stay as they are, so call it only when you mean to
   discard them too.
 
+## Protobuf services
+
+Each unary protobuf RPC method generates one ROS 2 service IDL under `srv/`.
+Its service name flattens the protobuf package, service and method names
+(`acme.Control.SetTarget` becomes `AcmeControlSetTarget`). Request and response
+structs reuse the declared input and output message fields, with the ROS 2
+`_Request` and `_Response` suffixes. Their referenced message types use the
+generated `msg/` interfaces. Client- or server-streaming methods are rejected:
+ROS 2 services have unary request/response semantics.
+
+The protobuf request and response messages also receive the regular `msg/`
+interfaces and pbf codecs.
+
 ## Enum wrappers
 
 An enum has no message of its own on the wire, so its wrapper (`pkg::msg::Direction`, a struct with one `value` member
