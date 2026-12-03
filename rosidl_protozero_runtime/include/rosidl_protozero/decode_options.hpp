@@ -21,9 +21,8 @@ namespace rosidl_protozero {
     /// Bounds applied while decoding untrusted input.
     ///
     /// The defaults are deliberately conservative and can be lowered or raised
-    /// per call. A limit that is hit sets `decode_status::limit_exceeded` and
-    /// leaves the destination partially filled, so check the status before using
-    /// the message.
+    /// per call. A hit sets its corresponding `decode_status` flag and leaves the
+    /// destination partially filled, so check the status before using the message.
     struct decode_options {
         /// Maximum nesting level. The message passed to `decode()` is level 0, so
         /// 0 accepts that message and rejects every nested one.

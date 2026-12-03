@@ -110,8 +110,8 @@ repeated int32 bounded_ints = 3 [(rosidl_protozero.rosidl_field) = {
 
 `sequence_capacity` is required with `BOUNDED_SIZE` and `FIXED_SIZE`, and has
 to be greater than zero. `BOUNDED_SIZE` without a capacity stops generation.
-`FIXED_SIZE` decoding reports `insufficient_elements` for fewer values and
-`limit_exceeded` for excess values.
+`FIXED_SIZE` decoding reports `size_insufficient` for fewer values and
+`size_exceeded` for excess values.
 
 ## `rosidl_enum`
 

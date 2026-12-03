@@ -205,8 +205,9 @@ publishing the buffer.
 `rosidl_protozero/decode_status.hpp`): `unknown_fields` (a newer writer, not an
 error), `missing_required`, `invalid_enum_value`, `invalid_scalar_value`,
 `malformed_input` (truncated payload or bad wire type; the scan stops there),
-`invalid_wire_type` (a declared tag in the wrong wire type) and
-`limit_exceeded`. A repeated packable field accepts both the packed and the
+`invalid_wire_type` (a declared tag in the wrong wire type),
+`max_depth_exceeded`, `max_bytes_exceeded` and `size_exceeded` (a repeated field
+hit its size limit). A repeated packable field accepts both the packed and the
 unpacked form regardless of what the `.proto` declares. It takes
 `rosidl_protozero::decode_options` to bound nesting, sequence growth and payload
 size; see [decode limits](docs/api.md#decode-limits).
@@ -285,8 +286,8 @@ given on the command line.
   `invalid_scalar_value` on decode, while on encode every ROS value already
   fits the int64 field;
 - fixed-size (`ROSIDL_SEQUENCE_FIXED_SIZE`) sequences map to fixed arrays;
-  decoding reports `insufficient_elements` when too few values arrive and
-  `limit_exceeded` when too many arrive.
+  decoding reports `size_insufficient` when too few values arrive and
+  `size_exceeded` when too many arrive.
 
 ## License
 
