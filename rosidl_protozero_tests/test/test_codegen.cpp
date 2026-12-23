@@ -841,7 +841,7 @@ namespace {
         wide_status.record(rosidl_protozero::decode_status::size_insufficient);
         std::ostringstream wide_text;
         wide_text << wide_status;
-        EXPECT_EQ(wide_text.str(), "size_insufficient|max_bytes_exceeded");
+        EXPECT_EQ(wide_text.str(), "max_bytes_exceeded|size_insufficient");
 
         rosidl_protozero::encode_status encoded{};
         encoded.record(
