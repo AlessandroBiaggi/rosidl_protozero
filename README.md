@@ -127,6 +127,32 @@ rosidl_protozero_generate_interfaces(${PROJECT_NAME} "prebuilt.pb")
 Generate it with `protoc --include_imports`; see
 [descriptor sets](docs/api.md#descriptor-sets).
 
+Python protobuf bindings are opt-in. Add `GENERATE_PYTHON` to
+`rosidl_protozero_generate_interfaces()` to generate standard protoc-layout
+bindings (`*_pb2.py`) for every explicit `.proto` or `.pb` input. Direct adapter
+calls must pass `--python-output-dir` (or `python_output_dir`). Unless
+`SKIP_INSTALL` is set, CMake installs the bindings on the Python path with
+module paths preserved relative to the proto include root (`base.proto`
+becomes `base_pb2.py`, `foo/bar.proto` becomes `foo/bar_pb2.py`).
+`SKIP_INSTALL` suppresses installation only; requested bindings are still
+generated in the build tree.
+`MESSAGE_TUPLES` filters ROS IDL/C++ generation only; bindings cover the full
+input files. The modules rely on Python 3 implicit namespace packages, so no
+`__init__.py` is synthesized, and cross-package module-name collisions are the
+proto author's responsibility. Imports other than `google/protobuf/*` must
+resolve either to another input file of the same package or to a `*_pb2` module
+exported by a package named in `DEPENDENCIES`, otherwise configure fails naming
+the unresolved import.
+
+Packages that install these generated Python modules should declare
+`<exec_depend>python3-protobuf</exec_depend>` in `package.xml`. Import and
+dependency validation runs only when Python binding generation is requested.
+
+For self-contained `.pb` descriptor sets, descriptors outside
+`google/protobuf/*`, `rosidl_protozero/options.proto`, and declared dependency
+descriptors are treated as package-owned and receive `_pb2.py` modules. Only
+descriptors provided by declared dependencies are excluded from generation.
+
 Any executable that includes the generated headers links the ROS typesupport
 and the pbf generator target, both through `rosidl_get_typesupport_target()`:
 

@@ -42,6 +42,7 @@ function(rosidl_protozero_write_generator_arguments output_file)
     set(OPTIONAL_ONE_VALUE_KEYWORDS
             "OUTPUT_DIR"
             "TEMPLATE_DIR"
+            "OPTIONS_DESCRIPTOR"
     )
 
     set(REQUIRED_MULTI_VALUE_KEYWORDS
@@ -51,6 +52,8 @@ function(rosidl_protozero_write_generator_arguments output_file)
             "INCLUDE_DIR_TUPLES"
             "MESSAGE_TUPLES"
             "DEPENDENCY_TUPLES"
+            "PROTOBUF_INCLUDE_DIRS"
+            "DEPENDENCY_PB2_MODULES"
     )
 
     cmake_parse_arguments(

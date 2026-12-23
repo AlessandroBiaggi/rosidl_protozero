@@ -58,6 +58,14 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
         '--pb-output-file', type=pathlib.Path, required=True,
         help='The output .pb file'
     )
+    parser.add_argument(
+        '--python-output-dir', type=pathlib.Path, default=None,
+        help='The base directory to create *_pb2.py files in'
+    )
+    parser.add_argument(
+        '--python-output-file', type=pathlib.Path, default=None,
+        help='The output manifest listing generated *_pb2.py files'
+    )
 
     args = parser.parse_args(argv)
     if not (args.arguments_file.exists() and args.arguments_file.is_file()):
@@ -99,6 +107,26 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
     elif 'template_dir' in arguments:
         arguments['template_dir'] = pathlib.Path(arguments['template_dir'])
 
+    if args.python_output_dir:
+        arguments['python_output_dir'] = args.python_output_dir
+    elif 'python_output_dir' in arguments:
+        arguments['python_output_dir'] = pathlib.Path(arguments['python_output_dir'])
+
+    if args.python_output_file:
+        arguments['python_output_file'] = args.python_output_file
+    elif 'python_output_file' in arguments:
+        arguments['python_output_file'] = pathlib.Path(arguments['python_output_file'])
+
+    if (
+            arguments.get('python_output_file') is not None
+            and arguments.get('python_output_dir') is None
+    ):
+        print(
+            "A Python output manifest requires a Python output directory",
+            file=sys.stderr,
+        )
+        return -1
+
     if 'interface_tuples' not in arguments:
         print(
             f"Arguments file {args.arguments_file} is not valid: 'interface_tuples' is required",
@@ -139,8 +167,16 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
 
             include_pb_tuples.append((dependency_package, dependency_share / relative_path))
 
+    protobuf_include_dirs = [
+        pathlib.Path(path)
+        for path in arguments.get('protobuf_include_dirs', [])
+    ]
+    options_descriptor = arguments.get('options_descriptor', None)
+    if options_descriptor is not None:
+        options_descriptor = pathlib.Path(options_descriptor)
+
     try:
-        paths_names_and_idl_files, service_idl_files = _translate_with_pb_files(
+        paths_names_and_idl_files, service_idl_files, python_files = _translate_with_pb_files(
             package_name=arguments['package_name'],
             input_tuples=interface_tuples,
             output_dir=arguments['output_dir'],
@@ -149,6 +185,10 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
             include_dir_tuples=include_dir_tuples,
             include_tuples=include_pb_tuples,
             message_tuples=arguments.get('message_tuples', None),
+            python_output_dir=arguments.get('python_output_dir', None),
+            dependency_pb2_modules=arguments.get('dependency_pb2_modules', []),
+            protobuf_include_dirs=protobuf_include_dirs,
+            options_descriptor=options_descriptor,
         )
         for _proto_pkg_name, _service_name, service_idl_file in service_idl_files:
             idl_tuples.append((
@@ -205,6 +245,14 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
                             f"{pb_relpath}:{message_name}:"
                             f"{interface_relpath}:{stamped_interface_relpath}\n"
                         ).replace(os.sep, '/'))
+
+        python_output_file = arguments.get('python_output_file', None)
+        if python_output_file is not None:
+            python_output_file = pathlib.Path(python_output_file)
+            python_output_file.parent.mkdir(parents=True, exist_ok=True)
+            with python_output_file.open('w') as h:
+                for python_file in python_files:
+                    h.write(f"{python_file.as_posix()}\n")
     except Exception as e:
         raise RuntimeError("Could not write output file") from e
 

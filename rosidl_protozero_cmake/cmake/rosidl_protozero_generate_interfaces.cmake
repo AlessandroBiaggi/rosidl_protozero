@@ -38,6 +38,8 @@
 # :type LIBRARY_NAME: string
 # :param SKIP_INSTALL: if set skip installing the interface files
 # :type SKIP_INSTALL: option
+# :param GENERATE_PYTHON: if set generate protobuf Python bindings
+# :type GENERATE_PYTHON: option
 # :param SKIP_GROUP_MEMBERSHIP_CHECK: if set, skip enforcing membership in the
 #   rosidl_interface_packages group
 # :type SKIP_GROUP_MEMBERSHIP_CHECK: option
@@ -50,7 +52,7 @@
 macro(rosidl_protozero_generate_interfaces target)
     cmake_parse_arguments(
             _ARG
-            "ADD_LINTER_TESTS;SKIP_INSTALL;SKIP_GROUP_MEMBERSHIP_CHECK"
+            "ADD_LINTER_TESTS;GENERATE_PYTHON;SKIP_INSTALL;SKIP_GROUP_MEMBERSHIP_CHECK"
             "LIBRARY_NAME" "MESSAGE_TUPLES;INCLUDE_DIR_TUPLES;DEPENDENCIES"
             ${ARGN}
     )
@@ -79,6 +81,18 @@ macro(rosidl_protozero_generate_interfaces target)
                 "rosidl_protozero_generate_interfaces() called without any "
                 "interface files"
         )
+    endif ()
+
+    if (_ARG_GENERATE_PYTHON)
+        # The Python bindings install under PYTHON_INSTALL_DIR. A package
+        # calling this macro does not have to generate Python ROS messages.
+        _ament_cmake_python_register_environment_hook()
+
+        set(_dependency_pb2_modules "${rosidl_protozero_adapter_PB2_MODULES}")
+        foreach (_dep ${_dependencies})
+            list(APPEND _dependency_pb2_modules ${${_dep}_PB2_MODULES})
+        endforeach ()
+        list(REMOVE_DUPLICATES _dependency_pb2_modules)
     endif ()
 
     if (_${PROJECT_NAME}_AMENT_PACKAGE)
@@ -262,6 +276,18 @@ macro(rosidl_protozero_generate_interfaces target)
     endforeach ()
     list(REMOVE_DUPLICATES _dep_interface_pb_tuples)
 
+    set(_python_output_dir "${_output_dir}/python/${target}")
+    set(_python_manifest_file "${_output_dir}/${target}.pb2")
+    set(_python_files "")
+    set(_target_pb2_modules "")
+    set(_python_adapter_arguments "")
+    if (_ARG_GENERATE_PYTHON)
+        list(APPEND _python_adapter_arguments
+                PYTHON_OUTPUT_DIR "${_python_output_dir}"
+                PYTHON_MANIFEST "${_python_manifest_file}"
+        )
+    endif ()
+
     if (_interface_proto_tuples OR _interface_pb_tuples)
         set(_adapter_arguments_file "${CMAKE_CURRENT_BINARY_DIR}/rosidl_protozero_adapter__arguments__${target}.json")
         set(_output_interface_pb_file "${_output_dir}/rosidl_protozero_adapter__${target}.pb")
@@ -275,13 +301,26 @@ macro(rosidl_protozero_generate_interfaces target)
                 TEMPLATE_DIR "${rosidl_protozero_adapter_TEMPLATE_DIR}"
                 OUTPUT_DIR "${_output_dir}"
                 DEPENDENCY_TUPLES "${_dep_interface_pb_tuples}"
+                OPTIONS_DESCRIPTOR "${rosidl_protozero_adapter_OPTIONS_DESCRIPTOR}"
+                PROTOBUF_INCLUDE_DIRS "${Protobuf_INCLUDE_DIRS}"
+                DEPENDENCY_PB2_MODULES "${_dependency_pb2_modules}"
         )
         rosidl_protozero_adapt_interfaces(
                 _idl_tuples
                 "${_adapter_arguments_file}"
                 TARGET "${target}"
                 OUTPUT "${_output_interface_pb_file}"
+                ${_python_adapter_arguments}
         )
+
+        if (_ARG_GENERATE_PYTHON AND EXISTS "${_python_manifest_file}")
+            file(STRINGS "${_python_manifest_file}" _python_files)
+            foreach (_python_file ${_python_files})
+                string(REGEX REPLACE "\\.py$" "" _python_module "${_python_file}")
+                string(REPLACE "/" "." _python_module "${_python_module}")
+                list(APPEND _target_pb2_modules "${_python_module}")
+            endforeach ()
+        endif ()
 
         if (_interface_proto_tuples)
             list(APPEND _interface_pb_tuples "${_output_dir}:rosidl_protozero_adapter__${target}.pb")
@@ -408,6 +447,23 @@ macro(rosidl_protozero_generate_interfaces target)
                     RENAME "rosidl_protozero_adapter__${target}.pkts"
             )
         endif ()
+
+        foreach (_python_file ${_python_files})
+            get_filename_component(_python_file_dir "${_python_file}" DIRECTORY)
+            if (_python_file_dir)
+                install(
+                        FILES "${_python_output_dir}/${_python_file}"
+                        DESTINATION "${PYTHON_INSTALL_DIR}/${_python_file_dir}"
+                )
+            else ()
+                install(
+                        FILES "${_python_output_dir}/${_python_file}"
+                        DESTINATION "${PYTHON_INSTALL_DIR}"
+                )
+            endif ()
+        endforeach ()
+        list(APPEND _rosidl_protozero_cmake_PB2_MODULES ${_target_pb2_modules})
+        list(REMOVE_DUPLICATES _rosidl_protozero_cmake_PB2_MODULES)
 
         foreach (_idl_tuple ${_idl_tuples})
             string(REGEX REPLACE ":([^:]*)$" "/\\1" _idl_file "${_idl_tuple}")

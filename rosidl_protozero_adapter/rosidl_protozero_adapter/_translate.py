@@ -16,8 +16,10 @@ from typing import Iterable
 from typing import Tuple
 
 import pathlib
+import shutil
 import subprocess
 import sys
+import tempfile
 
 from ament_index_python import get_package_share_directory
 
@@ -100,6 +102,51 @@ def _check_file_supported(fdesc):
                     f"streaming method '{service.name}.{method.name}' is not supported")
 
 
+def _pb2_module_name(proto_name: str) -> str:
+    stem = proto_name[:-len('.proto')] if proto_name.endswith('.proto') else proto_name
+    # protoc turns hyphens into underscores and both '/' and '.' in a proto
+    # filename into module path separators.
+    parts = [part for part in stem.replace('-', '_').replace('/', '.').split('.') if part]
+    return '.'.join(parts) + '_pb2'
+
+
+_ADAPTER_OPTIONS_PROTO = 'rosidl_protozero/options.proto'
+
+
+def _resolve_options_descriptor(options_descriptor) -> pathlib.Path:
+    if options_descriptor is not None:
+        return pathlib.Path(options_descriptor)
+    share_dir = pathlib.Path(get_package_share_directory('rosidl_protozero_adapter'))
+    return share_dir / 'proto' / 'rosidl_protozero' / 'options.pb'
+
+
+def _validate_pb2_imports(
+        package_name: str,
+        all_fdescs: dict,
+        own_descriptor_names: Iterable[str],
+        dependency_pb2_modules: Iterable[str]) -> None:
+    available_modules = set(dependency_pb2_modules)
+    available_modules.add('rosidl_protozero.options_pb2')
+    own_descriptor_names = set(own_descriptor_names)
+
+    for name in own_descriptor_names:
+        fdesc = all_fdescs[name]
+        for imported in fdesc.dependency:
+            if imported.startswith('google/protobuf/'):
+                continue
+            if imported in own_descriptor_names:
+                continue
+
+            module = _pb2_module_name(imported)
+            if module in available_modules:
+                continue
+
+            raise RuntimeError(
+                f"Package '{package_name}': import '{imported}' in '{fdesc.name}' "
+                f"is not provided by a declared ROS dependency "
+                f"(expected Python module '{module}')")
+
+
 def translate(
         *,
         package_name: str,
@@ -110,13 +157,17 @@ def translate(
         include_dir_tuples: Iterable[Tuple[pathlib.Path, pathlib.Path]],
         include_tuples: Iterable[Tuple[str, pathlib.Path]] = (),
         message_tuples: Iterable[str] = None,
+        python_output_dir: pathlib.Path = None,
+        dependency_pb2_modules: Iterable[str] = (),
+        protobuf_include_dirs: Iterable[pathlib.Path] = (),
+        options_descriptor: pathlib.Path = None,
 ) -> Iterable[Tuple[
         Tuple[pathlib.Path, ...],
         Tuple[str, ...],
         pathlib.Path,
         pathlib.Path | None,
 ]]:
-    message_outputs, service_outputs = _translate_with_pb_files(
+    message_outputs, service_outputs, _python_files = _translate_with_pb_files(
         package_name=package_name,
         input_tuples=input_tuples,
         output_dir=output_dir,
@@ -125,6 +176,10 @@ def translate(
         include_dir_tuples=include_dir_tuples,
         include_tuples=include_tuples,
         message_tuples=message_tuples,
+        python_output_dir=python_output_dir,
+        dependency_pb2_modules=dependency_pb2_modules,
+        protobuf_include_dirs=protobuf_include_dirs,
+        options_descriptor=options_descriptor,
     )
     return [
         (path_parts, message_name, interface_file, stamped_interface_file)
@@ -153,47 +208,74 @@ def _translate_with_pb_files(
         include_dir_tuples: Iterable[Tuple[pathlib.Path, pathlib.Path]],
         include_tuples: Iterable[Tuple[str, pathlib.Path]] = (),
         message_tuples: Iterable[str] = None,
-) -> Iterable[Tuple[
-        Tuple[pathlib.Path, ...],
-        pathlib.Path,
-        Tuple[str, ...],
-        pathlib.Path,
-        pathlib.Path,
-]]:
+        python_output_dir: pathlib.Path = None,
+        dependency_pb2_modules: Iterable[str] = (),
+        protobuf_include_dirs: Iterable[pathlib.Path] = (),
+        options_descriptor: pathlib.Path = None,
+) -> Tuple[
+        Iterable[Tuple[
+            Tuple[pathlib.Path, ...],
+            pathlib.Path,
+            Tuple[str, ...],
+            pathlib.Path,
+            pathlib.Path,
+        ]],
+        Iterable[Tuple[Tuple[str, ...], str, pathlib.Path]],
+        list,
+]:
     assert all(d.is_absolute() and not f.is_absolute() for d, f in input_tuples)
+    include_tuples = list(include_tuples)
+
+    dependency_descriptors = []
+    dependency_descriptor_names = set()
+    for dep_pkg_name, interface_file_path in include_tuples:
+        with interface_file_path.open('rb') as f:
+            data = f.read()
+
+        dep_fdescs = descriptor_pb2.FileDescriptorSet.FromString(data).file
+        dependency_descriptors.append((dep_pkg_name, dep_fdescs))
+        for fdesc in dep_fdescs:
+            dependency_descriptor_names.add(fdesc.name)
 
     pb_files = []
+    own_pb_files = []
     proto_files = []
 
     for base_path, interface_file_path in input_tuples:
         if interface_file_path.suffix == '.proto':
             proto_files.append(base_path / interface_file_path)
         elif interface_file_path.suffix == '.pb':
-            pb_files.append((pathlib.Path(base_path / interface_file_path), base_path))
+            entry = (pathlib.Path(base_path / interface_file_path), base_path)
+            pb_files.append(entry)
+            own_pb_files.append(entry)
         else:
             raise RuntimeError(f"Unsupported file extension '{interface_file_path.suffix}'")
 
+    proto_prefix = None
     if proto_files:
-        argv = ["protoc", *_proto3_optional_arguments()]
+        share_dir = pathlib.Path(
+            get_package_share_directory('rosidl_protozero_adapter'))
+        proto_prefix = ["protoc", *_proto3_optional_arguments()]
 
-        share_dir = get_package_share_directory('rosidl_protozero_adapter')
-        share_dir = pathlib.Path(share_dir)
-
-        argv.append(f"-I{share_dir / 'proto'}")
+        proto_prefix.append(f"-I{share_dir / 'proto'}")
 
         for base_path, interface_file_path in include_dir_tuples:
-            argv.append(f'-I{base_path / interface_file_path}')
+            proto_prefix.append(f'-I{base_path / interface_file_path}')
+
+        for include_dir in protobuf_include_dirs:
+            proto_prefix.append(f'-I{include_dir}')
 
         descriptor_sets = [str(file) for file, _ in pb_files]
         descriptor_sets.extend(str(path) for _pkg, path in include_tuples)
         if descriptor_sets:
             # protoc accepts the search path only once, ':'-separated.
-            argv.append(f"--descriptor_set_in={':'.join(descriptor_sets)}")
+            proto_prefix.append(f"--descriptor_set_in={':'.join(descriptor_sets)}")
 
-        argv.append(f"--descriptor_set_out={output_file}")
-
-        for file in proto_files:
-            argv.append(str(file))
+        argv = [
+            *proto_prefix,
+            f"--descriptor_set_out={output_file}",
+            *map(str, proto_files),
+        ]
 
         result = subprocess.run(argv, capture_output=True)
         if result.returncode != 0:
@@ -204,12 +286,31 @@ def _translate_with_pb_files(
     all_fdescs = {}
     base_path_by_name = {}
     pb_file_by_name = {}
+    own_pb_paths = {path.resolve() for path, _ in own_pb_files}
+    output_path = output_file.resolve() if proto_files else None
+    own_pb_descriptor_names = set()
+    own_proto_descriptor_names = set()
     for pb_file, base_path in pb_files:
         with pb_file.open('rb') as f:
             data = f.read()
 
+        resolved_pb_file = pb_file.resolve()
+        is_own_pb = resolved_pb_file in own_pb_paths
+        is_own_proto = output_path is not None and resolved_pb_file == output_path
         fdescs = descriptor_pb2.FileDescriptorSet.FromString(data).file
         for fdesc in fdescs:
+            if fdesc.name == _ADAPTER_OPTIONS_PROTO:
+                # Adapter-shipped options are never a package interface, even
+                # when a self-contained .pb descriptor set embeds them.
+                continue
+            if is_own_pb and fdesc.name in dependency_descriptor_names:
+                # An embedded copy of a declared dependency's descriptor is
+                # owned by that dependency, not by this package.
+                continue
+            if is_own_pb:
+                own_pb_descriptor_names.add(fdesc.name)
+            if is_own_proto:
+                own_proto_descriptor_names.add(fdesc.name)
             if fdesc.name in all_fdescs:
                 if all_fdescs[fdesc.name].SerializeToString() == fdesc.SerializeToString():
                     continue
@@ -241,6 +342,16 @@ def _translate_with_pb_files(
                 break
         else:
             fdesc_tuple_by_name[fdesc.name] = (base_path_by_name[fdesc.name], fdesc.name)
+
+    if python_output_dir is not None:
+        _validate_pb2_imports(
+            package_name=package_name,
+            all_fdescs=all_fdescs,
+            own_descriptor_names=(
+                own_pb_descriptor_names | own_proto_descriptor_names
+            ),
+            dependency_pb2_modules=dependency_pb2_modules,
+        )
 
     field_flag_by_name = {}
 
@@ -317,11 +428,7 @@ def _translate_with_pb_files(
 
         proto_types[pkg_and_msg_name] = package_name, 'msg', naming_convention.struct(pkg_and_msg_name)
 
-    for dep_pkg_name, interface_file_path in include_tuples:
-        with interface_file_path.open('rb') as f:
-            data = f.read()
-
-        dep_fdescs = descriptor_pb2.FileDescriptorSet.FromString(data).file
+    for dep_pkg_name, dep_fdescs in dependency_descriptors:
         for dep_msg_name in collect_messages(dep_fdescs):
             if dep_msg_name in proto_types:
                 raise RuntimeError(f"Duplicate message {'.'.join(dep_msg_name)}")
@@ -379,12 +486,13 @@ def _translate_with_pb_files(
                 elif field.type == descriptor.FieldDescriptor.TYPE_BYTES:
                     included_messages.add('rosidl_protozero_runtime/msg/Bytes.idl')
 
-        output_file = (output_dir / 'msg' / naming_convention.struct(pkg_and_msg_name)).with_suffix('.idl')
-        output_file = output_file.resolve().absolute()
+        idl_output_file = (output_dir / 'msg' / naming_convention.struct(pkg_and_msg_name)).with_suffix('.idl')
+        idl_output_file = idl_output_file.resolve().absolute()
 
-        stamped_output_file = (output_dir / 'msg' / naming_convention.stamped_struct(pkg_and_msg_name)).with_suffix(
-            '.idl')
-        stamped_output_file = stamped_output_file.resolve().absolute()
+        stamped_idl_output_file = (
+            output_dir / 'msg' / naming_convention.stamped_struct(pkg_and_msg_name)
+        ).with_suffix('.idl')
+        stamped_idl_output_file = stamped_idl_output_file.resolve().absolute()
 
         ctx_locals = {
             'pkg_and_msg_name': pkg_and_msg_name,
@@ -395,13 +503,13 @@ def _translate_with_pb_files(
         try:
             template_ctx.expand_template(
                 template_name='msg.idl.em',
-                output_file=output_file,
+                output_file=idl_output_file,
                 locals=ctx_locals,
             )
 
             template_ctx.expand_template(
                 template_name='msg_stamped.idl.em',
-                output_file=stamped_output_file,
+                output_file=stamped_idl_output_file,
                 locals=ctx_locals,
             )
         except Exception as e:
@@ -414,8 +522,8 @@ def _translate_with_pb_files(
                 path_parts,
                 pb_file,
                 pkg_and_msg_name,
-                output_file,
-                stamped_output_file,
+                idl_output_file,
+                stamped_idl_output_file,
                 isinstance(message, descriptor_pb2.DescriptorProto) and message.options.map_entry,
             ))
 
@@ -489,4 +597,70 @@ def _translate_with_pb_files(
                 service_output_files.append(
                     (proto_pkg_name, service_struct_name, service_output_file))
 
-    return output_paths_names_and_files, service_output_files
+    python_files = []
+    if python_output_dir is not None:
+        python_output_dir = pathlib.Path(python_output_dir)
+        python_output_dir.parent.mkdir(parents=True, exist_ok=True)
+        staging_dir = pathlib.Path(tempfile.mkdtemp(
+            prefix=f'.{python_output_dir.name}-',
+            dir=str(python_output_dir.parent),
+        ))
+        try:
+            if proto_files:
+                argv = [
+                    *proto_prefix,
+                    f"--python_out={staging_dir}",
+                    *map(str, proto_files),
+                ]
+                result = subprocess.run(argv, capture_output=True)
+                if result.returncode != 0:
+                    raise RuntimeError(
+                        f"Protoc failed with return code {result.returncode}: "
+                        f"{result.stderr.decode()}")
+
+            pb_python_names = sorted(
+                name for name in own_pb_descriptor_names
+                if not name.startswith('google/protobuf/')
+                and name not in own_proto_descriptor_names
+            )
+            if pb_python_names:
+                descriptor_sets = [str(file) for file, _ in own_pb_files]
+                if proto_files:
+                    descriptor_sets.append(str(output_file))
+                descriptor_sets.extend(str(path) for _pkg, path in include_tuples)
+                options_pb = _resolve_options_descriptor(options_descriptor)
+                if not options_pb.is_file():
+                    raise RuntimeError(
+                        f"Options descriptor '{options_pb}' does not exist")
+                descriptor_sets.append(str(options_pb))
+                descriptor_sets = list(dict.fromkeys(descriptor_sets))
+
+                argv = ["protoc", *_proto3_optional_arguments()]
+                for include_dir in protobuf_include_dirs:
+                    argv.append(f'-I{include_dir}')
+                argv.append(f"--descriptor_set_in={':'.join(descriptor_sets)}")
+                argv.append(f"--python_out={staging_dir}")
+                argv.extend(pb_python_names)
+
+                result = subprocess.run(argv, capture_output=True)
+                if result.returncode != 0:
+                    raise RuntimeError(
+                        f"Protoc failed with return code {result.returncode}: "
+                        f"{result.stderr.decode()}")
+
+            python_files = sorted(
+                path.relative_to(staging_dir)
+                for path in staging_dir.rglob('*_pb2.py')
+            )
+            if python_output_dir.exists():
+                for stale_file in python_output_dir.rglob('*_pb2.py'):
+                    stale_file.unlink()
+            python_output_dir.mkdir(parents=True, exist_ok=True)
+            for relative_path in python_files:
+                destination = python_output_dir / relative_path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(staging_dir / relative_path, destination)
+        finally:
+            shutil.rmtree(staging_dir, ignore_errors=True)
+
+    return output_paths_names_and_files, service_output_files, python_files

@@ -13,6 +13,8 @@
     <author email="biaggi.alessandro.official@gmail.com">Alessandro Biaggi</author>
 
     <buildtool_depend>ament_cmake</buildtool_depend>
+    <buildtool_depend>ament_cmake_python</buildtool_depend>
+    <buildtool_export_depend>ament_cmake_python</buildtool_export_depend>
     <buildtool_export_depend>rosidl_protozero_adapter</buildtool_export_depend>
     <buildtool_export_depend>rosidl_protozero_pycommon</buildtool_export_depend>
 

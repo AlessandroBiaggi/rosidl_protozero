@@ -16,6 +16,7 @@ cmake_minimum_required(VERSION 3.8)
 project(rosidl_protozero_cmake)
 
 find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_python REQUIRED)
 
 ament_package(
         CONFIG_EXTRAS "rosidl_protozero_cmake-extras.cmake"

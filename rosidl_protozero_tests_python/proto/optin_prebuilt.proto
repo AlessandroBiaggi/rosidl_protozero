@@ -1,0 +1,8 @@
+syntax = "proto3";
+
+import "optin_prebuilt_dep.proto";
+
+message Prebuilt {
+  PrebuiltDep inner = 1;
+  repeated int32 numbers = 2;
+}

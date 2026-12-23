@@ -46,6 +46,27 @@ directory, and stamped IDL path relative to that directory. `.proto` and `.pb`
 inputs can be mixed as long as an overlapping file has identical content;
 differing copies stop generation.
 
+Python protobuf binding generation is opt-in. Add `GENERATE_PYTHON` to
+`rosidl_protozero_generate_interfaces()` to generate standard protoc-layout
+bindings (`*_pb2.py`) for each explicit `.proto` or `.pb` input. Direct adapter
+calls generate them only when `--python-output-dir` (or `python_output_dir`)
+is supplied. Unless `SKIP_INSTALL` is set, CMake installs them under the Python
+install directory with module paths preserved relative to the proto include
+root. `SKIP_INSTALL` suppresses installation only; requested bindings are still
+generated in the build tree. Imports must resolve to an input of the same
+package or to a `*_pb2` module exported by a declared dependency;
+cross-package module-name collisions are the proto author's responsibility.
+
+Packages that install the generated modules should declare
+`<exec_depend>python3-protobuf</exec_depend>`. Import/dependency validation runs
+only when pb2 generation is requested, through either `GENERATE_PYTHON` in
+CMake or the Python output argument in direct adapter calls.
+
+For self-contained `.pb` descriptor sets, descriptors outside
+`google/protobuf/*`, `rosidl_protozero/options.proto`, and declared dependency
+descriptors are treated as package-owned and receive `_pb2.py` modules. Only
+descriptors supplied by declared dependencies are excluded from generation.
+
 ## Messages
 
 ```cpp

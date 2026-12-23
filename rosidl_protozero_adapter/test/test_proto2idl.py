@@ -35,6 +35,25 @@ def _run_python(script, *args):
     )
 
 
+def _protobuf_include_dir():
+    candidates = []
+    pkg_config = subprocess.run(
+        ['pkg-config', '--variable=includedir', 'protobuf'],
+        capture_output=True,
+        text=True,
+    )
+    if pkg_config.returncode == 0 and pkg_config.stdout.strip():
+        candidates.append(pathlib.Path(pkg_config.stdout.strip()))
+    candidates.extend([
+        pathlib.Path('/usr/include'),
+        pathlib.Path('/usr/local/include'),
+    ])
+    for candidate in candidates:
+        if (candidate / 'google/protobuf/timestamp.proto').is_file():
+            return candidate
+    pytest.skip('Google protobuf well-known .proto files are not installed')
+
+
 def test_translate_single_file(tmp_path):
     (tmp_path / 'single.proto').write_text(
         'syntax = "proto3";\n'
@@ -1031,3 +1050,863 @@ def test_generated_includes_are_deterministic(tmp_path):
     content = outputs[0][pathlib.Path('msg/Main.idl')].decode()
     assert content.index('#include <test_pkg/msg/A.idl>') < \
         content.index('#include <test_pkg/msg/B.idl>')
+
+
+def test_cli_generates_pb2_and_manifest(tmp_path):
+    (tmp_path / 'sub').mkdir()
+    (tmp_path / 'sub' / 'item.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Item {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    arguments_file = tmp_path / 'arguments.json'
+    arguments_file.write_text(json.dumps({
+        'package_name': 'test_pkg',
+        'interface_tuples': [f'{tmp_path}:sub/item.proto'],
+        'include_dir_tuples': [f'{tmp_path}:.'],
+        'output_dir': str(tmp_path / 'out'),
+        'template_dir': str(pathlib.Path(__file__).parents[1] / 'resource'),
+    }))
+    python_output_dir = tmp_path / 'python'
+    python_manifest = tmp_path / 'python.pb2'
+
+    result = _run_python(
+        'import sys\n'
+        'from rosidl_protozero_adapter._main import main\n'
+        'sys.exit(main([\n'
+        '    "--arguments-file", sys.argv[1],\n'
+        '    "--idl-output-file", sys.argv[2],\n'
+        '    "--pkt-output-file", sys.argv[3],\n'
+        '    "--pb-output-file", sys.argv[4],\n'
+        '    "--python-output-dir", sys.argv[5],\n'
+        '    "--python-output-file", sys.argv[6],\n'
+        ']))\n',
+        arguments_file,
+        tmp_path / 'item.idls',
+        tmp_path / 'item.pkts',
+        tmp_path / 'out.pb',
+        python_output_dir,
+        python_manifest,
+    )
+    assert result.returncode == 0, result.stderr
+
+    assert (python_output_dir / 'sub' / 'item_pb2.py').is_file()
+    assert python_manifest.read_text().splitlines() == ['sub/item_pb2.py']
+
+    import_result = _run_python(
+        'import sys\n'
+        'sys.path.insert(0, sys.argv[1])\n'
+        'import sub.item_pb2\n'
+        'message = sub.item_pb2.Item(value=3)\n'
+        'assert sub.item_pb2.Item.FromString(\n'
+        '    message.SerializeToString()).value == 3\n',
+        python_output_dir,
+    )
+    assert import_result.returncode == 0, import_result.stderr
+
+
+def test_cli_without_python_output_dir_is_unchanged(tmp_path):
+    (tmp_path / 'single.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Single {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    arguments_file = tmp_path / 'arguments.json'
+    arguments_file.write_text(json.dumps({
+        'package_name': 'test_pkg',
+        'interface_tuples': [f'{tmp_path}:single.proto'],
+        'include_dir_tuples': [f'{tmp_path}:.'],
+        'output_dir': str(tmp_path / 'out'),
+        'template_dir': str(pathlib.Path(__file__).parents[1] / 'resource'),
+    }))
+
+    result = _run_python(
+        'import sys\n'
+        'from rosidl_protozero_adapter._main import main\n'
+        'sys.exit(main([\n'
+        '    "--arguments-file", sys.argv[1],\n'
+        '    "--idl-output-file", sys.argv[2],\n'
+        '    "--pkt-output-file", sys.argv[3],\n'
+        '    "--pb-output-file", sys.argv[4],\n'
+        ']))\n',
+        arguments_file,
+        tmp_path / 'single.idls',
+        tmp_path / 'single.pkts',
+        tmp_path / 'out.pb',
+    )
+    assert result.returncode == 0, result.stderr
+    assert not list(tmp_path.rglob('*_pb2.py'))
+
+
+def test_cli_python_output_dir_without_manifest_generates_modules(tmp_path):
+    (tmp_path / 'only.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Only {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    arguments_file = tmp_path / 'arguments.json'
+    arguments_file.write_text(json.dumps({
+        'package_name': 'test_pkg',
+        'interface_tuples': [f'{tmp_path}:only.proto'],
+        'include_dir_tuples': [f'{tmp_path}:.'],
+        'output_dir': str(tmp_path / 'out'),
+        'template_dir': str(pathlib.Path(__file__).parents[1] / 'resource'),
+    }))
+    python_output_dir = tmp_path / 'python'
+
+    result = _run_python(
+        'import sys\n'
+        'from rosidl_protozero_adapter._main import main\n'
+        'sys.exit(main([\n'
+        '    "--arguments-file", sys.argv[1],\n'
+        '    "--idl-output-file", sys.argv[2],\n'
+        '    "--pkt-output-file", sys.argv[3],\n'
+        '    "--pb-output-file", sys.argv[4],\n'
+        '    "--python-output-dir", sys.argv[5],\n'
+        ']))\n',
+        arguments_file,
+        tmp_path / 'only.idls',
+        tmp_path / 'only.pkts',
+        tmp_path / 'out.pb',
+        python_output_dir,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (python_output_dir / 'only_pb2.py').is_file()
+
+
+def test_cli_python_manifest_without_output_dir_is_rejected(tmp_path):
+    (tmp_path / 'only.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Only {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    arguments_file = tmp_path / 'arguments.json'
+    arguments_file.write_text(json.dumps({
+        'package_name': 'test_pkg',
+        'interface_tuples': [f'{tmp_path}:only.proto'],
+        'include_dir_tuples': [f'{tmp_path}:.'],
+        'output_dir': str(tmp_path / 'out'),
+        'template_dir': str(pathlib.Path(__file__).parents[1] / 'resource'),
+    }))
+    python_manifest = tmp_path / 'python.pb2'
+
+    result = _run_python(
+        'import sys\n'
+        'from rosidl_protozero_adapter._main import main\n'
+        'sys.exit(main([\n'
+        '    "--arguments-file", sys.argv[1],\n'
+        '    "--idl-output-file", sys.argv[2],\n'
+        '    "--pkt-output-file", sys.argv[3],\n'
+        '    "--pb-output-file", sys.argv[4],\n'
+        '    "--python-output-file", sys.argv[5],\n'
+        ']))\n',
+        arguments_file,
+        tmp_path / 'only.idls',
+        tmp_path / 'only.pkts',
+        tmp_path / 'out.pb',
+        python_manifest,
+    )
+    assert result.returncode != 0
+    assert 'requires a Python output directory' in result.stderr
+    assert not python_manifest.exists()
+    assert not list(tmp_path.rglob('*_pb2.py'))
+
+
+def test_pb2_generation_rejects_unresolved_import(tmp_path):
+    (tmp_path / 'dep.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Dep {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    (tmp_path / 'main.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'import "dep.proto";\n'
+        '\n'
+        'message Main {\n'
+        '  Dep dep = 1;\n'
+        '}\n'
+    )
+    arguments_file = tmp_path / 'arguments.json'
+    arguments_file.write_text(json.dumps({
+        'package_name': 'test_pkg',
+        'interface_tuples': [f'{tmp_path}:main.proto'],
+        'include_dir_tuples': [f'{tmp_path}:.'],
+        'output_dir': str(tmp_path / 'out'),
+        'template_dir': str(pathlib.Path(__file__).parents[1] / 'resource'),
+    }))
+    python_output_dir = tmp_path / 'python'
+
+    result = _run_python(
+        'import sys\n'
+        'from rosidl_protozero_adapter._main import main\n'
+        'sys.exit(main([\n'
+        '    "--arguments-file", sys.argv[1],\n'
+        '    "--idl-output-file", sys.argv[2],\n'
+        '    "--pkt-output-file", sys.argv[3],\n'
+        '    "--pb-output-file", sys.argv[4],\n'
+        '    "--python-output-dir", sys.argv[5],\n'
+        ']))\n',
+        arguments_file,
+        tmp_path / 'main.idls',
+        tmp_path / 'main.pkts',
+        tmp_path / 'out.pb',
+        python_output_dir,
+    )
+    assert result.returncode != 0
+    assert "test_pkg" in result.stderr
+    assert "dep.proto" in result.stderr
+    assert "dep_pb2" in result.stderr
+    assert not (python_output_dir / 'main_pb2.py').exists()
+
+
+def test_pb2_generation_accepts_declared_dependency_module(tmp_path):
+    (tmp_path / 'dep.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Dep {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    (tmp_path / 'main.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'import "dep.proto";\n'
+        '\n'
+        'message Main {\n'
+        '  Dep dep = 1;\n'
+        '}\n'
+    )
+    subprocess.run(
+        [
+            'protoc',
+            '-I', str(tmp_path),
+            f'--descriptor_set_out={tmp_path / "dep.pb"}',
+            str(tmp_path / 'dep.proto'),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    output_dir = tmp_path / 'out'
+    python_output_dir = tmp_path / 'python'
+    result = _run_python(
+        'import pathlib\n'
+        'import sys\n'
+        'from rosidl_protozero_adapter import translate\n'
+        'translate(\n'
+        '    package_name="test_pkg",\n'
+        '    input_tuples=[(pathlib.Path(sys.argv[1]), pathlib.Path("main.proto"))],\n'  # noqa: E501
+        '    output_dir=pathlib.Path(sys.argv[2]),\n'
+        '    output_file=pathlib.Path(sys.argv[3]),\n'
+        '    include_dir_tuples=[(pathlib.Path(sys.argv[1]), pathlib.Path("."))],\n'  # noqa: E501
+        '    include_tuples=[("dep_pkg", pathlib.Path(sys.argv[4]))],\n'
+        '    python_output_dir=pathlib.Path(sys.argv[5]),\n'
+        '    dependency_pb2_modules=["dep_pb2"],\n'
+        ')\n',
+        tmp_path,
+        output_dir,
+        tmp_path / 'main.pb',
+        tmp_path / 'dep.pb',
+        python_output_dir,
+    )
+    assert result.returncode == 0, result.stderr
+    generated = (python_output_dir / 'main_pb2.py').read_text()
+    assert 'dep_pb2' in generated
+
+
+def test_pb2_generation_from_descriptor_set_without_sources(tmp_path):
+    (tmp_path / 'only.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Only {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    subprocess.run(
+        [
+            'protoc',
+            '-I', str(tmp_path),
+            f'--descriptor_set_out={tmp_path / "only.pb"}',
+            str(tmp_path / 'only.proto'),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    (tmp_path / 'only.proto').unlink()
+
+    python_output_dir = tmp_path / 'python'
+    result = _run_python(
+        'import pathlib\n'
+        'import sys\n'
+        'from rosidl_protozero_adapter import translate\n'
+        'translate(\n'
+        '    package_name="test_pkg",\n'
+        '    input_tuples=[(pathlib.Path(sys.argv[1]), pathlib.Path("only.pb"))],\n'
+        '    output_dir=pathlib.Path(sys.argv[2]),\n'
+        '    output_file=pathlib.Path(sys.argv[3]),\n'
+        '    include_dir_tuples=[],\n'
+        '    python_output_dir=pathlib.Path(sys.argv[4]),\n'
+        ')\n',
+        tmp_path,
+        tmp_path / 'out',
+        tmp_path / 'out.pb',
+        python_output_dir,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (python_output_dir / 'only_pb2.py').is_file()
+
+
+def test_conflicting_descriptors_do_not_write_pb2(tmp_path):
+    (tmp_path / 'same.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Same {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    subprocess.run(
+        [
+            'protoc',
+            '-I', str(tmp_path),
+            f'--descriptor_set_out={tmp_path / "same.pb"}',
+            str(tmp_path / 'same.proto'),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    (tmp_path / 'same.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Same {\n'
+        '  int32 value = 1;\n'
+        '  int32 other = 2;\n'
+        '}\n'
+    )
+    python_output_dir = tmp_path / 'python'
+    result = _run_python(
+        'import pathlib\n'
+        'import sys\n'
+        'from rosidl_protozero_adapter import translate\n'
+        'translate(\n'
+        '    package_name="test_pkg",\n'
+        '    input_tuples=[\n'
+        '        (pathlib.Path(sys.argv[1]), pathlib.Path("same.proto")),\n'
+        '        (pathlib.Path(sys.argv[1]), pathlib.Path("same.pb")),\n'
+        '    ],\n'
+        '    output_dir=pathlib.Path(sys.argv[2]),\n'
+        '    output_file=pathlib.Path(sys.argv[3]),\n'
+        '    include_dir_tuples=[(pathlib.Path(sys.argv[1]), pathlib.Path("."))],\n'  # noqa: E501
+        '    python_output_dir=pathlib.Path(sys.argv[4]),\n'
+        ')\n',
+        tmp_path,
+        tmp_path / 'out',
+        tmp_path / 'out.pb',
+        python_output_dir,
+    )
+    assert result.returncode != 0
+    assert "Conflicting file descriptors 'same.proto'" in result.stderr
+    assert not list(python_output_dir.rglob('*_pb2.py'))
+
+
+def test_options_pb2_descriptor_name_uses_proto_root():
+    result = _run_python(
+        'from rosidl_protozero.options_pb2 import DESCRIPTOR\n'
+        'print(DESCRIPTOR.name)\n'
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == 'rosidl_protozero/options.proto'
+
+
+def test_pb2_generation_rejects_descriptor_dependency_without_module(tmp_path):
+    (tmp_path / 'dep.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Dep {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    (tmp_path / 'main.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'import "dep.proto";\n'
+        '\n'
+        'message Main {\n'
+        '  Dep dep = 1;\n'
+        '}\n'
+    )
+    subprocess.run(
+        [
+            'protoc',
+            '-I', str(tmp_path),
+            f'--descriptor_set_out={tmp_path / "dep.pb"}',
+            str(tmp_path / 'dep.proto'),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    arguments_file = tmp_path / 'arguments.json'
+    arguments_file.write_text(json.dumps({
+        'package_name': 'test_pkg',
+        'interface_tuples': [f'{tmp_path}:main.proto'],
+        'include_dir_tuples': [f'{tmp_path}:.'],
+        'include_tuples': [f'dep_pkg:{tmp_path / "dep.pb"}'],
+        'output_dir': str(tmp_path / 'out'),
+        'template_dir': str(pathlib.Path(__file__).parents[1] / 'resource'),
+    }))
+    python_output_dir = tmp_path / 'python'
+
+    result = _run_python(
+        'import sys\n'
+        'from rosidl_protozero_adapter._main import main\n'
+        'sys.exit(main([\n'
+        '    "--arguments-file", sys.argv[1],\n'
+        '    "--idl-output-file", sys.argv[2],\n'
+        '    "--pkt-output-file", sys.argv[3],\n'
+        '    "--pb-output-file", sys.argv[4],\n'
+        '    "--python-output-dir", sys.argv[5],\n'
+        ']))\n',
+        arguments_file,
+        tmp_path / 'main.idls',
+        tmp_path / 'main.pkts',
+        tmp_path / 'out.pb',
+        python_output_dir,
+    )
+    assert result.returncode != 0
+    assert 'dep.proto' in result.stderr
+    assert 'dep_pb2' in result.stderr
+    assert not list(python_output_dir.rglob('*_pb2.py'))
+
+
+def test_pb2_generation_from_pb_resolves_adapter_options_and_well_known(tmp_path):
+    from ament_index_python import get_package_share_directory
+
+    options_pb = (
+        pathlib.Path(get_package_share_directory('rosidl_protozero_adapter'))
+        / 'proto' / 'rosidl_protozero' / 'options.pb'
+    )
+    assert options_pb.is_file()
+
+    options_root = pathlib.Path(__file__).parents[1] / 'proto'
+    protobuf_include_dir = _protobuf_include_dir()
+    (tmp_path / 'uses.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'import "rosidl_protozero/options.proto";\n'
+        'import "google/protobuf/timestamp.proto";\n'
+        '\n'
+        'message Uses {\n'
+        '  int32 value = 1 [(rosidl_protozero.rosidl_field).type = ROSIDL_TYPE_INT8];\n'
+        '  google.protobuf.Timestamp when = 2;\n'
+        '}\n'
+    )
+    # Deliberately omit --include_imports: the adapter has to resolve both the
+    # adapter options descriptor and the well-known source via its inputs.
+    subprocess.run(
+        [
+            'protoc',
+            f'-I{options_root}',
+            f'-I{protobuf_include_dir}',
+            '-I', str(tmp_path),
+            f'--descriptor_set_out={tmp_path / "uses.pb"}',
+            str(tmp_path / 'uses.proto'),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    python_output_dir = tmp_path / 'python'
+    result = _run_python(
+        'import pathlib\n'
+        'import sys\n'
+        'from rosidl_protozero_adapter import translate\n'
+        'translate(\n'
+        '    package_name="test_pkg",\n'
+        '    input_tuples=[(pathlib.Path(sys.argv[1]), pathlib.Path("uses.pb"))],\n'
+        '    output_dir=pathlib.Path(sys.argv[2]),\n'
+        '    output_file=pathlib.Path(sys.argv[3]),\n'
+        '    include_dir_tuples=[],\n'
+        '    python_output_dir=pathlib.Path(sys.argv[4]),\n'
+        '    protobuf_include_dirs=[pathlib.Path(sys.argv[5])],\n'
+        ')\n',
+        tmp_path,
+        tmp_path / 'out',
+        tmp_path / 'out.pb',
+        python_output_dir,
+        protobuf_include_dir,
+    )
+    assert result.returncode == 0, result.stderr
+    generated = sorted(
+        p.relative_to(python_output_dir).as_posix()
+        for p in python_output_dir.rglob('*_pb2.py')
+    )
+    assert generated == ['uses_pb2.py']
+    import_result = _run_python(
+        'import sys\n'
+        'sys.path.insert(0, sys.argv[1])\n'
+        'import uses_pb2\n'
+        'message = uses_pb2.Uses(value=-2)\n'
+        'message.when.seconds = 5\n'
+        'parsed = uses_pb2.Uses.FromString(message.SerializeToString())\n'
+        'assert parsed.value == -2\n'
+        'assert parsed.when.seconds == 5\n'
+        'print("ok")\n',
+        python_output_dir,
+    )
+    assert import_result.returncode == 0, import_result.stderr
+    assert import_result.stdout.strip() == 'ok'
+
+
+def test_pb2_generation_rejects_missing_options_descriptor(tmp_path):
+    options_root = pathlib.Path(__file__).parents[1] / 'proto'
+    (tmp_path / 'uses.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'import "rosidl_protozero/options.proto";\n'
+        '\n'
+        'message Uses {\n'
+        '  int32 value = 1 [(rosidl_protozero.rosidl_field).type = ROSIDL_TYPE_INT8];\n'
+        '}\n'
+    )
+    subprocess.run(
+        [
+            'protoc',
+            f'-I{options_root}',
+            '-I', str(tmp_path),
+            f'--descriptor_set_out={tmp_path / "uses.pb"}',
+            str(tmp_path / 'uses.proto'),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    python_output_dir = tmp_path / 'python'
+    result = _run_python(
+        'import pathlib\n'
+        'import sys\n'
+        'from rosidl_protozero_adapter import translate\n'
+        'translate(\n'
+        '    package_name="test_pkg",\n'
+        '    input_tuples=[(pathlib.Path(sys.argv[1]), pathlib.Path("uses.pb"))],\n'
+        '    output_dir=pathlib.Path(sys.argv[2]),\n'
+        '    output_file=pathlib.Path(sys.argv[3]),\n'
+        '    include_dir_tuples=[],\n'
+        '    python_output_dir=pathlib.Path(sys.argv[4]),\n'
+        '    options_descriptor=pathlib.Path(sys.argv[5]),\n'
+        ')\n',
+        tmp_path,
+        tmp_path / 'out',
+        tmp_path / 'out.pb',
+        python_output_dir,
+        tmp_path / 'missing.pb',
+    )
+    assert result.returncode != 0
+    assert 'Options descriptor' in result.stderr
+    assert not list(python_output_dir.rglob('*_pb2.py'))
+
+
+def test_cli_pb2_manifest_preserves_protoc_module_names(tmp_path):
+    (tmp_path / 'foo-bar.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Hyphen {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    (tmp_path / 'foo.baz.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Dotted {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    arguments_file = tmp_path / 'arguments.json'
+    arguments_file.write_text(json.dumps({
+        'package_name': 'test_pkg',
+        'interface_tuples': [
+            f'{tmp_path}:foo-bar.proto',
+            f'{tmp_path}:foo.baz.proto',
+        ],
+        'include_dir_tuples': [f'{tmp_path}:.'],
+        'output_dir': str(tmp_path / 'out'),
+        'template_dir': str(pathlib.Path(__file__).parents[1] / 'resource'),
+    }))
+    python_output_dir = tmp_path / 'python'
+    python_manifest = tmp_path / 'python.pb2'
+
+    result = _run_python(
+        'import sys\n'
+        'from rosidl_protozero_adapter._main import main\n'
+        'sys.exit(main([\n'
+        '    "--arguments-file", sys.argv[1],\n'
+        '    "--idl-output-file", sys.argv[2],\n'
+        '    "--pkt-output-file", sys.argv[3],\n'
+        '    "--pb-output-file", sys.argv[4],\n'
+        '    "--python-output-dir", sys.argv[5],\n'
+        '    "--python-output-file", sys.argv[6],\n'
+        ']))\n',
+        arguments_file,
+        tmp_path / 'names.idls',
+        tmp_path / 'names.pkts',
+        tmp_path / 'out.pb',
+        python_output_dir,
+        python_manifest,
+    )
+    assert result.returncode == 0, result.stderr
+    assert set(python_manifest.read_text().splitlines()) == {
+        'foo/baz_pb2.py',
+        'foo_bar_pb2.py',
+    }
+    assert (python_output_dir / 'foo' / 'baz_pb2.py').is_file()
+    assert (python_output_dir / 'foo_bar_pb2.py').is_file()
+
+
+def test_pb2_import_validation_uses_protoc_mangled_module_name(tmp_path):
+    (tmp_path / 'dep.v1').mkdir()
+    (tmp_path / 'dep.v1' / 'foo-bar.proto').write_text(
+        'syntax = "proto3";\n'
+        'package dep.v1;\n'
+        '\n'
+        'message Dep {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    subprocess.run(
+        [
+            'protoc',
+            '-I', str(tmp_path),
+            f'--descriptor_set_out={tmp_path / "dep.pb"}',
+            str(tmp_path / 'dep.v1' / 'foo-bar.proto'),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    (tmp_path / 'main.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'import "dep.v1/foo-bar.proto";\n'
+        '\n'
+        'message Main {\n'
+        '  dep.v1.Dep dep = 1;\n'
+        '}\n'
+    )
+    python_output_dir = tmp_path / 'python'
+    result = _run_python(
+        'import pathlib\n'
+        'import sys\n'
+        'from rosidl_protozero_adapter import translate\n'
+        'translate(\n'
+        '    package_name="test_pkg",\n'
+        '    input_tuples=[(pathlib.Path(sys.argv[1]), pathlib.Path("main.proto"))],\n'
+        '    output_dir=pathlib.Path(sys.argv[2]),\n'
+        '    output_file=pathlib.Path(sys.argv[3]),\n'
+        '    include_dir_tuples=[(pathlib.Path(sys.argv[1]), pathlib.Path("."))],\n'
+        '    include_tuples=[("dep_pkg", pathlib.Path(sys.argv[5]))],\n'
+        '    python_output_dir=pathlib.Path(sys.argv[4]),\n'
+        '    dependency_pb2_modules=["dep.v1.foo_bar_pb2"],\n'
+        ')\n',
+        tmp_path,
+        tmp_path / 'out',
+        tmp_path / 'main.pb',
+        python_output_dir,
+        tmp_path / 'dep.pb',
+    )
+    assert result.returncode == 0, result.stderr
+    assert (python_output_dir / 'main_pb2.py').is_file()
+
+
+def test_mixed_proto_and_pb_inputs_generate_pb2(tmp_path):
+    (tmp_path / 'from_proto.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message FromProto {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    (tmp_path / 'from_pb.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message FromPb {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    subprocess.run(
+        [
+            'protoc',
+            '-I', str(tmp_path),
+            f'--descriptor_set_out={tmp_path / "from_pb.pb"}',
+            str(tmp_path / 'from_pb.proto'),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    python_output_dir = tmp_path / 'python'
+    result = _run_python(
+        'import pathlib\n'
+        'import sys\n'
+        'from rosidl_protozero_adapter import translate\n'
+        'translate(\n'
+        '    package_name="test_pkg",\n'
+        '    input_tuples=[\n'
+        '        (pathlib.Path(sys.argv[1]), pathlib.Path("from_proto.proto")),\n'
+        '        (pathlib.Path(sys.argv[1]), pathlib.Path("from_pb.pb")),\n'
+        '    ],\n'
+        '    output_dir=pathlib.Path(sys.argv[2]),\n'
+        '    output_file=pathlib.Path(sys.argv[3]),\n'
+        '    include_dir_tuples=[(pathlib.Path(sys.argv[1]), pathlib.Path("."))],\n'
+        '    python_output_dir=pathlib.Path(sys.argv[4]),\n'
+        ')\n',
+        tmp_path,
+        tmp_path / 'out',
+        tmp_path / 'mixed.pb',
+        python_output_dir,
+    )
+    assert result.returncode == 0, result.stderr
+    assert sorted(
+        p.relative_to(python_output_dir).as_posix()
+        for p in python_output_dir.rglob('*_pb2.py')
+    ) == ['from_pb_pb2.py', 'from_proto_pb2.py']
+    import_result = _run_python(
+        'import sys\n'
+        'sys.path.insert(0, sys.argv[1])\n'
+        'import from_pb_pb2\n'
+        'import from_proto_pb2\n'
+        'assert from_pb_pb2.FromPb(value=1).value == 1\n'
+        'assert from_proto_pb2.FromProto(value=2).value == 2\n',
+        python_output_dir,
+    )
+    assert import_result.returncode == 0, import_result.stderr
+
+
+def test_pb2_generation_removes_stale_modules(tmp_path):
+    (tmp_path / 'only.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Only {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    python_output_dir = tmp_path / 'python'
+    (python_output_dir / 'old').mkdir(parents=True)
+    stale = python_output_dir / 'old' / 'stale_pb2.py'
+    stale.write_text('# stale\n')
+    result = _run_python(
+        'import pathlib\n'
+        'import sys\n'
+        'from rosidl_protozero_adapter import translate\n'
+        'translate(\n'
+        '    package_name="test_pkg",\n'
+        '    input_tuples=[(pathlib.Path(sys.argv[1]), pathlib.Path("only.proto"))],\n'
+        '    output_dir=pathlib.Path(sys.argv[2]),\n'
+        '    output_file=pathlib.Path(sys.argv[3]),\n'
+        '    include_dir_tuples=[(pathlib.Path(sys.argv[1]), pathlib.Path("."))],\n'
+        '    python_output_dir=pathlib.Path(sys.argv[4]),\n'
+        ')\n',
+        tmp_path,
+        tmp_path / 'out',
+        tmp_path / 'only.pb',
+        python_output_dir,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (python_output_dir / 'only_pb2.py').is_file()
+    assert not stale.exists()
+
+
+def test_pb2_generation_excludes_dependency_embedded_in_pb(tmp_path):
+    (tmp_path / 'dep.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'message Dep {\n'
+        '  int32 value = 1;\n'
+        '}\n'
+    )
+    (tmp_path / 'main.proto').write_text(
+        'syntax = "proto3";\n'
+        '\n'
+        'import "dep.proto";\n'
+        '\n'
+        'message Main {\n'
+        '  Dep dep = 1;\n'
+        '}\n'
+    )
+    subprocess.run(
+        [
+            'protoc',
+            '-I', str(tmp_path),
+            f'--descriptor_set_out={tmp_path / "dep.pb"}',
+            str(tmp_path / 'dep.proto'),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            'protoc',
+            '-I', str(tmp_path),
+            '--include_imports',
+            f'--descriptor_set_out={tmp_path / "main.pb"}',
+            str(tmp_path / 'main.proto'),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    dep_python_dir = tmp_path / 'dep_python'
+    dep_python_dir.mkdir()
+    subprocess.run(
+        [
+            'protoc',
+            '-I', str(tmp_path),
+            f'--python_out={dep_python_dir}',
+            str(tmp_path / 'dep.proto'),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    python_output_dir = tmp_path / 'python'
+    result = _run_python(
+        'import pathlib\n'
+        'import sys\n'
+        'from rosidl_protozero_adapter import translate\n'
+        'translate(\n'
+        '    package_name="test_pkg",\n'
+        '    input_tuples=[(pathlib.Path(sys.argv[1]), pathlib.Path("main.pb"))],\n'
+        '    output_dir=pathlib.Path(sys.argv[2]),\n'
+        '    output_file=pathlib.Path(sys.argv[3]),\n'
+        '    include_dir_tuples=[],\n'
+        '    include_tuples=[("dep_pkg", pathlib.Path(sys.argv[5]))],\n'
+        '    python_output_dir=pathlib.Path(sys.argv[4]),\n'
+        '    dependency_pb2_modules=["dep_pb2"],\n'
+        ')\n',
+        tmp_path,
+        tmp_path / 'out',
+        tmp_path / 'out.pb',
+        python_output_dir,
+        tmp_path / 'dep.pb',
+    )
+    assert result.returncode == 0, result.stderr
+    assert [
+        path.relative_to(python_output_dir).as_posix()
+        for path in python_output_dir.rglob('*_pb2.py')
+    ] == ['main_pb2.py']
+
+    import_result = _run_python(
+        'import sys\n'
+        'sys.path.insert(0, sys.argv[1])\n'
+        'sys.path.insert(0, sys.argv[2])\n'
+        'import main_pb2\n'
+        'message = main_pb2.Main()\n'
+        'message.dep.value = 7\n'
+        'parsed = main_pb2.Main.FromString(message.SerializeToString())\n'
+        'assert parsed.dep.value == 7\n',
+        python_output_dir,
+        dep_python_dir,
+    )
+    assert import_result.returncode == 0, import_result.stderr

@@ -24,17 +24,34 @@ find_package(ament_cmake_python REQUIRED)
 find_package(Protobuf REQUIRED)
 
 set(proto_dir "${CMAKE_CURRENT_SOURCE_DIR}/proto")
-file(GLOB_RECURSE proto_files "${proto_dir}/*.proto")
-add_library(
-        "${PROJECT_NAME}__proto"
-        OBJECT "${proto_files}"
+set(_options_proto "${proto_dir}/rosidl_protozero/options.proto")
+set(_options_python_dir "${CMAKE_CURRENT_BINARY_DIR}/python")
+set(_options_python_file "${_options_python_dir}/rosidl_protozero/options_pb2.py")
+set(_options_descriptor_dir "${CMAKE_CURRENT_BINARY_DIR}/options_pb/rosidl_protozero")
+set(_options_descriptor "${_options_descriptor_dir}/options.pb")
+set(_options_protoc_include_args "-I${proto_dir}")
+foreach (_include_dir ${Protobuf_INCLUDE_DIRS})
+    list(APPEND _options_protoc_include_args "-I${_include_dir}")
+endforeach ()
+
+add_custom_command(
+        OUTPUT "${_options_python_file}" "${_options_descriptor}"
+        COMMAND
+        "${CMAKE_COMMAND}" -E make_directory
+        "${_options_python_dir}" "${_options_descriptor_dir}"
+        COMMAND
+        "${Protobuf_PROTOC_EXECUTABLE}"
+        ${_options_protoc_include_args}
+        "--python_out=${_options_python_dir}"
+        "--include_imports"
+        "--descriptor_set_out=${_options_descriptor}"
+        "${_options_proto}"
+        DEPENDS "${_options_proto}" "${Protobuf_PROTOC_EXECUTABLE}"
+        COMMENT "Generating options Protobuf Python bindings and descriptor set"
 )
-ament_target_dependencies("${PROJECT_NAME}__proto" "Protobuf")
-protobuf_generate(
-        TARGET "${PROJECT_NAME}__proto"
-        LANGUAGE python
-        IMPORT_DIRS "${proto_dir}"
-        PROTOC_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}"
+add_custom_target(
+        "${PROJECT_NAME}__proto" ALL
+        DEPENDS "${_options_python_file}" "${_options_descriptor}"
 )
 
 ament_python_install_package("${PROJECT_NAME}")
@@ -57,8 +74,13 @@ install(
 )
 
 install(
-        DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/proto/rosidl_protozero"
-        DESTINATION "${PYTHON_INSTALL_DIR}"
+        FILES "${_options_python_file}"
+        DESTINATION "${PYTHON_INSTALL_DIR}/rosidl_protozero"
+)
+
+install(
+        FILES "${_options_descriptor}"
+        DESTINATION "share/${PROJECT_NAME}/proto/rosidl_protozero"
 )
 
 install(

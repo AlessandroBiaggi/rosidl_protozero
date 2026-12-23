@@ -25,6 +25,7 @@ macro(_rosidl_protozero_cmake_register_package_hook)
 endmacro()
 
 find_package(ament_cmake QUIET REQUIRED)
+find_package(ament_cmake_python QUIET REQUIRED)
 find_package(rosidl_cmake QUIET REQUIRED)
 find_package(rosidl_protozero_adapter QUIET REQUIRED)
 
