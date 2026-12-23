@@ -58,6 +58,14 @@ macro(rosidl_protozero_generate_interfaces target)
     set(_output_dir "${CMAKE_CURRENT_BINARY_DIR}/rosidl_protozero_adapter")
     set(_dependencies "std_msgs" "builtin_interfaces" "${_ARG_DEPENDENCIES}")
 
+    # Distros whose service types carry service_msgs event metadata ship a
+    # service_msgs package. Depend on it when present so generated service type
+    # descriptions can resolve it; older distros do not provide the package.
+    find_package(service_msgs QUIET)
+    if (service_msgs_FOUND)
+        list(APPEND _dependencies "service_msgs")
+    endif ()
+
     foreach (_dep ${_dependencies})
         find_package("${_dep}" QUIET)
 
