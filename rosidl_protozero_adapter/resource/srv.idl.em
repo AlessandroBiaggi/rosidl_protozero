@@ -12,6 +12,10 @@
 @# See the License for the specific language governing permissions and
 @# limitations under the License.
 @
+// generated from rosidl_protozero_adapter/resource/srv.idl.em
+// generated code does not contain a copyright notice
+
+@
 @#######################################################################
 @# EmPy template for a protobuf RPC method as a ROS 2 service IDL
 @#

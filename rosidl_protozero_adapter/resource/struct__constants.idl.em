@@ -11,6 +11,7 @@
 @# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 @# See the License for the specific language governing permissions and
 @# limitations under the License.
+@# Template source: rosidl_protozero_adapter/resource/struct__constants.idl.em
 @
 @#######################################################################
 @# EmPy template for the oneof constants module inside a generated .idl file
