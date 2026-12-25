@@ -13,17 +13,17 @@
   <url type="bugtracker">https://github.com/AlessandroBiaggi/rosidl_protozero/issues</url>
   <author email="biaggi.alessandro.official@gmail.com">Alessandro Biaggi</author>
 
-  <buildtool_depend>python3</buildtool_depend>
-  <buildtool_depend>python3-setuptools</buildtool_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
 
-  <exec_depend>python3</exec_depend>
   <exec_depend>python3-protobuf</exec_depend>
   <exec_depend>python3-empy</exec_depend>
 
+  <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>python3-pytest</test_depend>
 
   <export>
-    <build_type>ament_python</build_type>
+    <build_type>ament_cmake</build_type>
     <architecture_independent/>
   </export>
 </package>

@@ -28,6 +28,7 @@ find_package(ament_cmake QUIET REQUIRED)
 find_package(ament_cmake_python QUIET REQUIRED)
 find_package(rosidl_cmake QUIET REQUIRED)
 find_package(rosidl_protozero_adapter QUIET REQUIRED)
+find_package(rosidl_protozero_pycommon QUIET REQUIRED)
 
 find_package(std_msgs QUIET REQUIRED)
 find_package(Protobuf QUIET REQUIRED COMPONENTS protoc)

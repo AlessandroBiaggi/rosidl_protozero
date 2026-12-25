@@ -24,8 +24,13 @@ macro(rosidl_protozero_generator_cpp_extras BIN GENERATOR_FILES TEMPLATE_DIR)
     normalize_path(BIN "${BIN}")
     set(rosidl_protozero_generator_cpp_BIN "${BIN}")
 
-    normalize_path(GENERATOR_FILES "${GENERATOR_FILES}")
-    set(rosidl_protozero_generator_cpp_GENERATOR_FILES "${GENERATOR_FILES}")
+    # `normalize_path()` rejects lists, so normalize the modules one by one.
+    set(rosidl_protozero_generator_cpp_GENERATOR_FILES "")
+    foreach(_rosidl_protozero_generator_cpp_file ${GENERATOR_FILES})
+        normalize_path(_rosidl_protozero_generator_cpp_file "${_rosidl_protozero_generator_cpp_file}")
+        list(APPEND rosidl_protozero_generator_cpp_GENERATOR_FILES "${_rosidl_protozero_generator_cpp_file}")
+    endforeach()
+    unset(_rosidl_protozero_generator_cpp_file)
 
     normalize_path(TEMPLATE_DIR "${TEMPLATE_DIR}")
     set(rosidl_protozero_generator_cpp_TEMPLATE_DIR "${TEMPLATE_DIR}")

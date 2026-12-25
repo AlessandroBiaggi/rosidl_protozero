@@ -335,6 +335,19 @@ macro(rosidl_protozero_generate_interfaces target)
             "${rosidl_protozero_adapter_TEMPLATE_DIR}/struct__constants.idl.em"
             "${rosidl_protozero_adapter_TEMPLATE_DIR}/struct__field.idl.em"
             "${rosidl_protozero_adapter_TEMPLATE_DIR}/struct__stamped.idl.em"
+            ${rosidl_protozero_pycommon_MODULES}
+    )
+
+    # The `.idl` files are written by the `rosidl_protozero_adapt_interfaces()`
+    # call above, which runs `execute_process()` while configuring — not by a
+    # build rule. Declaring the templates above as configure dependencies is
+    # therefore what makes an edited template regenerate them;
+    # `add_custom_target()` has no command of its own to re-run. The modules of
+    # `rosidl_protozero_pycommon` are listed for the same reason: the converter
+    # imports them.
+    set_property(
+            DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            ${_target_dependencies}
     )
 
     add_custom_target(
