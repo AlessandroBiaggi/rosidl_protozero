@@ -217,7 +217,7 @@ def main(argv: List[str] = sys.argv[1:]) -> int:
                 is_map_entry,
             ))
     except Exception as e:
-        raise RuntimeError(f"Could not translate tuples: {interface_tuples}") from e
+        raise RuntimeError(f"Could not translate tuples: {interface_tuples}: {e}") from e
 
     try:
         args.idl_output_file.parent.mkdir(parents=True, exist_ok=True)
