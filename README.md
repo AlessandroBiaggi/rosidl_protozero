@@ -1,5 +1,7 @@
 # rosidl_protozero
 
+[![CI](https://github.com/AlessandroBiaggi/rosidl_protozero/actions/workflows/ci.yml/badge.svg)](https://github.com/AlessandroBiaggi/rosidl_protozero/actions/workflows/ci.yml)
+
 Define ROS 2 interfaces in Protobuf (`.proto`) and serialize them with
 [Mapbox protozero](https://github.com/mapbox/protozero), the zero-copy
 protobuf reader/writer used by Mapbox GL.
