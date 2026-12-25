@@ -17,6 +17,7 @@
 import sys
 import argparse
 import pathlib
+import tempfile
 
 from catkin_pkg.package import package_exists_at
 from catkin_pkg.package import parse_package
@@ -35,6 +36,8 @@ if __name__ == '__main__':
 
     args = parser.parse_args()
 
+    failed = False
+
     for interface_file in args.interface_files:
         package_dir = interface_file.parent.absolute()
 
@@ -49,22 +52,34 @@ if __name__ == '__main__':
                 f"Could not find package for '{interface_file}'",
                 file=sys.stderr,
             )
+            failed = True
             continue
 
         warnings = []
         package = parse_package(package_dir, warnings=warnings)
 
         try:
-            translate(
-                package_dir,
-                package.name,
-                interface_file \
-                    .absolute() \
-                    .relative_to(package_dir),
-                interface_file.parent,
-            )
+            with tempfile.TemporaryDirectory() as temporary_dir:
+                translate(
+                    package_name=package.name,
+                    input_tuples=[(
+                        package_dir,
+                        interface_file \
+                            .absolute() \
+                            .relative_to(package_dir),
+                    )],
+                    output_dir=interface_file.parent,
+                    output_file=pathlib.Path(temporary_dir) / 'descriptors.pb',
+                    include_dir_tuples=[(
+                        interface_file.parent.resolve(),
+                        pathlib.Path('.'),
+                    )],
+                )
         except Exception as e:
             print(
                 f"Could not convert '{interface_file}': {str(e)}",
                 file=sys.stderr,
             )
+            failed = True
+
+    sys.exit(1 if failed else 0)
