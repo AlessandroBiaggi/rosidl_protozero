@@ -431,6 +431,19 @@ macro(rosidl_protozero_generate_interfaces target)
     ament_execute_extensions("${_rosidl_extension_point}")
 
     set(_rosidl_protozero_extension_point "rosidl_protozero_generate_interfaces")
+
+    # Without a registered generator the extension point expands to nothing and
+    # the package silently gets no protozero code at all.
+    if (NOT AMENT_EXTENSIONS_${_rosidl_protozero_extension_point})
+        message(WARNING
+                "No generator is registered for the extension point "
+                "'${_rosidl_protozero_extension_point}': '${PROJECT_NAME}' will not "
+                "get any protozero code. Add "
+                "'find_package(rosidl_protozero_default_generators REQUIRED)' to its "
+                "CMakeLists.txt to enable the C++ generator."
+        )
+    endif ()
+
     ament_execute_extensions("${_rosidl_protozero_extension_point}")
 
     if (AMENT_EXTENSIONS_${_obsolete_extension_point})
