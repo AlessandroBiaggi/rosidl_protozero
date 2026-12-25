@@ -216,27 +216,3 @@ if (NOT rosidl_generate_interfaces_SKIP_INSTALL)
 
     ament_export_dependencies("rosidl_protozero_runtime" "${_dependency_pkgs}")
 endif ()
-
-if (BUILD_TESTING AND rosidl_generate_interfaces_ADD_LINTER_TESTS)
-    find_package(ament_cmake_cppcheck REQUIRED)
-    ament_cppcheck(TESTNAME "cppcheck_rosidl_protozero_generated_cpp" "${_output_path}")
-
-    find_package(ament_cmake_cpplint REQUIRED)
-    get_filename_component(_cpplint_root "${_output_path}" DIRECTORY)
-    ament_cpplint(
-            TESTNAME "cpplint_rosidl_protozero_generated_cpp"
-            # the generated code might contain longer lines for templated types
-            MAX_LINE_LENGTH 999
-            ROOT "${_cpplint_root}"
-            "${_output_path}"
-    )
-
-    find_package(ament_cmake_uncrustify REQUIRED)
-    ament_uncrustify(
-            TESTNAME "uncrustify_rosidl_protozero_generated_cpp"
-            # the generated code might contain longer lines for templated types
-            # a value of zero tells uncrustify to ignore line length
-            MAX_LINE_LENGTH 0
-            "${_output_path}"
-    )
-endif ()

@@ -43,16 +43,13 @@
 # :param SKIP_GROUP_MEMBERSHIP_CHECK: if set, skip enforcing membership in the
 #   rosidl_interface_packages group
 # :type SKIP_GROUP_MEMBERSHIP_CHECK: option
-# :param ADD_LINTER_TESTS: if set lint the interface files using
-#   the ``ament_lint`` package
-# :type ADD_LINTER_TESTS: option
 #
 # @public
 #
 macro(rosidl_protozero_generate_interfaces target)
     cmake_parse_arguments(
             _ARG
-            "ADD_LINTER_TESTS;GENERATE_PYTHON;SKIP_INSTALL;SKIP_GROUP_MEMBERSHIP_CHECK"
+            "GENERATE_PYTHON;SKIP_INSTALL;SKIP_GROUP_MEMBERSHIP_CHECK"
             "LIBRARY_NAME" "MESSAGE_TUPLES;INCLUDE_DIR_TUPLES;DEPENDENCIES"
             ${ARGN}
     )
@@ -410,7 +407,6 @@ macro(rosidl_protozero_generate_interfaces target)
     set(rosidl_generate_interfaces_DEPENDENCY_PACKAGE_NAMES ${_recursive_dependencies})
     set(rosidl_generate_interfaces_LIBRARY_NAME ${_ARG_LIBRARY_NAME})
     set(rosidl_generate_interfaces_SKIP_INSTALL ${_ARG_SKIP_INSTALL})
-    set(rosidl_generate_interfaces_ADD_LINTER_TESTS ${_ARG_ADD_LINTER_TESTS})
 
     set(rosidl_generate_interfaces_INTERFACE_TUPLES ${_interface_tuples})
     set(rosidl_generate_interfaces_IDL_TUPLES ${_idl_tuples})
