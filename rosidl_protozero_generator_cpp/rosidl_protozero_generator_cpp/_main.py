@@ -114,9 +114,11 @@ def generate_main(args: argparse.Namespace, arguments: dict) -> int:
     except Exception as e:
         raise RuntimeError("Error generating C++ code") from e
 
-    assert all([f.is_file() for f in generated_files]), \
-        f"Error generating C++ code: not all files were generated " \
-        f"({', '.join([f for f in generated_files if not f.is_file()])})"
+    missing_files = [f for f in generated_files if not f.is_file()]
+    if missing_files:
+        raise RuntimeError(
+            f"Error generating C++ code: not all files were generated "
+            f"({', '.join(map(str, missing_files))})")
 
     return 0
 

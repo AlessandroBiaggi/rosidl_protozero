@@ -101,8 +101,7 @@ def generate(
         share_dir = get_package_share_directory('rosidl_protozero_generator_cpp')
         share_dir = pathlib.Path(share_dir)
         template_dir = share_dir / 'resource'
-        assert template_dir.is_dir(), f"Template directory '{template_dir}' does not exist"
-    elif not template_dir.is_dir():
+    if not template_dir.is_dir():
         raise RuntimeError(f"Template directory '{template_dir}' does not exist")
 
     naming_convention = CppNamingConvention(

@@ -223,7 +223,15 @@ def _translate_with_pb_files(
         Iterable[Tuple[Tuple[str, ...], str, pathlib.Path]],
         list,
 ]:
-    assert all(d.is_absolute() and not f.is_absolute() for d, f in input_tuples)
+    input_tuples = list(input_tuples)
+    for base_path, interface_file_path in input_tuples:
+        if not base_path.is_absolute():
+            raise ValueError(
+                f"package_dir must be an absolute path, got '{base_path}'")
+        if interface_file_path.is_absolute():
+            raise ValueError(
+                f"input_file must be relative to package_dir, "
+                f"got '{interface_file_path}'")
     include_tuples = list(include_tuples)
 
     dependency_descriptors = []
@@ -415,8 +423,7 @@ def _translate_with_pb_files(
         share_dir = get_package_share_directory('rosidl_protozero_adapter')
         share_dir = pathlib.Path(share_dir)
         template_dir = share_dir / 'resource'
-        assert template_dir.exists(), f"Template directory '{template_dir}' does not exist"
-    elif not template_dir.exists():
+    if not template_dir.exists():
         raise RuntimeError(f"Template directory '{template_dir}' does not exist")
 
     naming_convention = IdlNamingConvention()
