@@ -32,6 +32,14 @@ install(
 
 if (BUILD_TESTING)
     enable_testing()
+
+    # The installed interface package publishes its generator target as a
+    # variable, so a downstream package can reach it without the build tree.
+    if (NOT rosidl_protozero_tests_TARGETS__rosidl_protozero_generator_cpp)
+        message(FATAL_ERROR
+                "rosidl_protozero_tests did not export rosidl_protozero_generator_cpp")
+    endif ()
+
     add_test(NAME consumer COMMAND consumer)
 endif ()
 
